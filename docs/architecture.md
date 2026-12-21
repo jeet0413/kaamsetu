@@ -1,0 +1,86 @@
+# Architecture
+
+Source: *KaamSetu PRD v1.0 (Dec 2026)*. The PRD file itself is not stored in this repository.
+
+## Overview
+
+```mermaid
+flowchart LR
+  U[Owner, manager, technician\nmobile browser / PWA] --> N[Next.js app\nserver components and actions]
+  C[Customer] <-->|WhatsApp| W[Meta Cloud API]
+  C -->|pay| P[Payment gateway]
+  N --> A[Supabase Auth]
+  N --> D[(PostgreSQL + RLS)]
+  N --> S[Private file storage]
+  W -->|signed webhook| H[Webhook route handlers]
+  P -->|signed webhook| H
+  H --> D
+  D --> O[Outbox table]
+  J[Scheduled job] --> O
+  O --> W
+  O --> M[SMS / email]
+```
+
+Only the app, Auth and database exist today. Everything else is planned.
+
+## Stack
+
+| Layer | Choice |
+|---|---|
+| Web | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
+| Server | Next.js server actions; route handlers for webhooks |
+| Data | Supabase: PostgreSQL, Auth, Storage, Realtime |
+| Validation | Zod at every input, constraints again in the database |
+| Tests | Vitest (unit and database), Playwright (browser), GitHub Actions |
+
+## Tenancy and access
+
+A *tenant* is a row in `businesses`. Users join through `memberships`, which holds the role and optional branch.
+
+| Capability | Owner | Manager | Technician | Viewer |
+|---|---|---|---|---|
+| Business settings, branches, staff | write | read | own membership and branch | read |
+| Customers, products, jobs | write, delete | write | assigned only, read | read |
+| Audit log | read | – | – | – |
+
+Enforcement is in PostgreSQL, so an application bug cannot widen access:
+
+- Row level security on every table; anonymous visitors have no table access.
+- Composite foreign keys `(business_id, id)` stop a row pointing at another business's record.
+- `business_id` cannot be changed after insert.
+- A business always keeps one active owner.
+- The app uses only the publishable key and the user's session. No service-role key.
+
+Known limits, to close in milestone 1: an owner can add a membership by user ID without the invitee's consent (IDs are not discoverable; invitations will replace direct insert), and customer consent cannot yet be recorded from the interface.
+
+## Data model
+
+```mermaid
+erDiagram
+  businesses ||--o{ branches : has
+  businesses ||--o{ memberships : has
+  businesses ||--o{ customers : has
+  businesses ||--o{ audit_logs : records
+  customers ||--o{ consent_events : gives
+  customers ||--o{ products : owns
+  customers ||--o{ service_requests : raises
+  products |o--o{ service_requests : concerns
+  memberships |o--o{ service_requests : assigned
+```
+
+Planned tables: `warranty_terms` (per component), `warranty_claims`, `repair_estimates`, `job_events`, `attachments`, `invoices`, `invoice_lines`, `payments`, `amc_contracts`, `notification_outbox`, `webhook_events`, `invitations`.
+
+## Rules that shape the design
+
+- **Warranty is never a promise.** The date check returns only `within_period`, `expired` or `unknown`. A free repair depends on recorded approval.
+- **Job states:** requested → scheduled → en route → arrived → in progress → completed → invoiced → paid, with cancel before completion. The database rejects other moves.
+- **Money** is integer paise. **Dates** are shown as DD/MM/YYYY and business days use `Asia/Kolkata`.
+- **Consent** is an append-only history per channel and purpose.
+- **Audit** records who changed which fields, not the values.
+- **External messages** (later) go through an outbox with idempotency keys and delivery status, so nothing is reported as sent without provider confirmation.
+
+## Localisation, offline, operations
+
+- Shared strings live in `src/lib/i18n/en-IN.ts`; screen text moves there before Hindi is added.
+- The app is installable (web manifest). Offline caching for technicians is milestone 3.
+- Production needs separate staging and production projects, backups with a tested restore, and error monitoring (milestone 7).

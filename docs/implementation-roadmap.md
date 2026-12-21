@@ -16,10 +16,16 @@ Each milestone is one or a few pull requests, and is done only when its checks p
 
 Start the WhatsApp business verification and template approval during milestone 2: approval time is outside our control.
 
-## Next: milestone 2
+## Next: proposed re-order for repair businesses
 
-1. Product catalogue and sale registration against a customer.
-2. Private upload of invoice and warranty card.
-3. Component-level warranty terms (for example a longer compressor warranty).
-4. Duplicate-serial warning with a link to the existing record.
-5. Eligibility view with conditions, proof on file and owner override with a reason.
+The first pilot businesses do repairs, so they need job handling before sales registration. Proposed, awaiting approval:
+
+**Next milestone: repair jobs.**
+
+1. Create a job from a customer: complaint and preferred date and time.
+2. Quick appliance record during intake (brand, model, serial). It must not assume this business sold it; purchase date and proof may be unknown.
+3. Warranty date check on the job, with the disclaimer.
+4. Assign a technician, schedule, and move through the job statuses.
+5. Technician phone view of assigned jobs.
+
+**Afterwards:** invoice and warranty card uploads, component warranties, sales registration and the catalogue. Photos, signatures and offline updates follow once the basic job flow works.

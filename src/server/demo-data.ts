@@ -28,6 +28,6 @@ export const demoProducts = (): Product[] => [
 
 export const demoBranches: Branch[] = [{ id: "b1", name: "Pune Main (demo)", city: "Pune", pincode: "411001" }];
 export const demoTeam: Member[] = [
-  { id: "u1", name: "Priya (demo)", role: "owner" },
-  { id: "u2", name: "Ravi (demo)", role: "technician" },
+  { id: "u1", name: "Priya (demo)", role: "owner", active: true },
+  { id: "u2", name: "Ravi (demo)", role: "technician", active: true },
 ];

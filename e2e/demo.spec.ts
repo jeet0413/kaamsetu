@@ -20,3 +20,13 @@ test("demo mode saves nothing", async ({ page }) => {
   await expect(page.getByRole("alert").filter({ hasText: "nothing is saved" })).toBeVisible();
   await expect(page.getByLabel("Branch name")).toHaveValue("Another");
 });
+
+test("demo customers can be searched and opened", async ({ page }) => {
+  await page.goto("/customers");
+  await page.getByRole("searchbox").fill("kulk");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
+  await page.getByRole("link", { name: /Kulkarni/ }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Kulkarni");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});

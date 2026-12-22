@@ -243,6 +243,11 @@ describe("integrity", () => {
     await expect(add()).rejects.toThrow(/duplicate key/);
   });
 
+  it("stores appliances this business did not sell, with unknown sale facts", async () => {
+    const { rows } = await as(a.owner, "insert into products (business_id, customer_id, brand, model, sold_by_business, warranty_type) values ($1,$2,'LG','Split',false,'none') returning proof_on_file, purchase_date, warranty_months", [a.id, customerA]);
+    expect(rows[0]).toEqual({ proof_on_file: false, purchase_date: null, warranty_months: null });
+  });
+
   it("keeps audit and consent history append-only, without personal values", async () => {
     await as(a.owner, "update customers set name = 'Renamed' where id = $1", [customerA]);
     const { rows } = await as(a.owner, "select changed_fields from audit_logs where entity = 'customers' and action = 'UPDATE' and entity_id = $1", [customerA]);

@@ -4,3 +4,4 @@ import type { Role } from "@/lib/i18n/en-IN";
 export const canEditCustomers = (role: Role) => role === "owner" || role === "manager";
 export const canManageTeam = (role: Role) => role === "owner";
 export const canSeeInvoices = (role: Role) => role !== "technician";
+export const canEditProducts = canEditCustomers;

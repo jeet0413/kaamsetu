@@ -71,6 +71,27 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await expect(owner.getByRole("main").getByRole("listitem")).toHaveCount(1);
   });
 
+  await test.step("register an appliance and block a duplicate serial", async () => {
+    await owner.goto("/products/new");
+    await owner.getByLabel("Customer").selectOption({ label: "Agarwal · +919876543210" });
+    await owner.getByLabel("Brand").fill("Voltas");
+    await owner.getByLabel("Model").fill("183V");
+    await owner.getByLabel("Serial number (optional)").fill("sn-100");
+    await owner.getByLabel("Purchase date (leave empty if unknown)").fill("2026-06-01");
+    await owner.getByLabel("Warranty months (leave empty if unknown)").fill("12");
+    await owner.getByRole("button", { name: "Save appliance" }).click();
+    await expect(owner.getByRole("heading", { level: 1 })).toHaveText("Voltas 183V");
+    await expect(owner.getByText("Within the warranty period until 31/05/2027")).toBeVisible();
+    await expect(owner.getByText("A free repair needs the manufacturer's approval.")).toBeVisible();
+    await owner.goto("/products/new");
+    await owner.getByLabel("Customer").selectOption({ label: "Agarwal Junior · +919876543210" });
+    await owner.getByLabel("Brand").fill("voltas");
+    await owner.getByLabel("Model").fill("Other");
+    await owner.getByLabel("Serial number (optional)").fill("SN-100");
+    await owner.getByRole("button", { name: "Save appliance" }).click();
+    await expect(owner.getByText(/already registered for Agarwal/)).toBeVisible();
+  });
+
   const manager = await join(owner, browser, "Manager");
   await manager.goto("/customers");
   await expect(manager.getByRole("link", { name: "Add customer" })).toBeVisible();
@@ -83,6 +104,9 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
   await expect(viewer.getByRole("link", { name: "Add customer" })).toHaveCount(0);
   await viewer.goto("/customers/new");
   await expect(viewer.getByRole("heading", { name: "Add customer" })).toHaveCount(0);
+
+  await viewer.goto("/products");
+  await expect(viewer.getByRole("link", { name: "Register appliance" })).toHaveCount(0);
 
   const technician = await join(owner, browser, "Technician");
   await expect(technician.getByRole("link", { name: "Invoices" })).toHaveCount(0);

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { Card, Empty, Field, List, PageTitle, Select } from "@/components/ui";
@@ -64,8 +65,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
       <h2 className="mt-6 mb-2 text-lg font-semibold">Products</h2>
       {products.length === 0 ? <Empty>No products registered.</Empty> : (
-        <List>{products.map((p) => <li key={p.id} className="p-3">{p.name}<span className="text-sm text-slate-600"> {p.serial}</span></li>)}</List>
+        <List>{products.map((p) => <li key={p.id}><Link href={`/products/${p.id}`} className="block p-3">{p.name}<span className="text-sm text-slate-600"> {p.serial}</span></Link></li>)}</List>
       )}
+      {editable && <Link href={`/products/new?customer=${customer.id}`} className="mt-2 block min-h-11 py-2 font-semibold text-teal-800 underline">Register an appliance</Link>}
       <h2 className="mt-6 mb-2 text-lg font-semibold">Jobs</h2>
       {jobs.length === 0 ? <Empty>No jobs yet.</Empty> : (
         <List>{jobs.map((j) => <li key={j.id} className="p-3 text-sm">{j.reference} · {messages.status[j.status]} · {j.complaint}</li>)}</List>

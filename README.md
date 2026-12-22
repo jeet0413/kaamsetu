@@ -2,7 +2,7 @@
 
 WhatsApp-first business operations and warranty management for Indian service businesses, starting with AC, RO and appliance repair.
 
-**Status: milestone 1 (customers, consent and team). Not ready for real customer data.**
+**Status: milestone 2 (product registration). Not ready for real customer data.**
 
 ## What works today
 
@@ -10,13 +10,14 @@ WhatsApp-first business operations and warranty management for Indian service bu
 - Business onboarding with first branch; owners can add branches
 - Add, edit and search customers; record and withdraw message consent
 - Invite staff with a private link; change roles or remove access
+- Register appliances (sold by you or only repaired), with warranty terms, duplicate-serial protection and a warranty date check
 - Mobile-first shell: Home, Jobs, Customers, Products, Invoices, Settings
 - Read-only lists of jobs and products, with a warranty *date* check
 - Tenant isolation and owner / manager / technician / viewer roles enforced in the database
 - Audit log written by the database
 - Read-only demo mode with fictional data when no database is connected
 
-Not built yet: creating products or jobs; invoices and payments; claims; AMC; reminders; WhatsApp. See the [roadmap](docs/implementation-roadmap.md).
+Not built yet: invoice and warranty card uploads, component warranties, creating jobs; invoices and payments; claims; AMC; reminders; WhatsApp. See the [roadmap](docs/implementation-roadmap.md).
 
 ## Documents
 

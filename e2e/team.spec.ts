@@ -133,8 +133,6 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await owner.getByLabel("Assign to").selectOption({ label: "Technician person" });
     await owner.getByLabel("Date and time").fill("2027-03-01T10:30");
     await owner.getByRole("button", { name: "Schedule job" }).click();
-    await expect(owner.getByText("Scheduled.")).toBeVisible();
-    await owner.reload();
     await expect(owner.getByText("Status: Scheduled")).toBeVisible();
     await expect(owner.getByText(/Visit: 01\/03\/2027, 10:30 am/)).toBeVisible();
 

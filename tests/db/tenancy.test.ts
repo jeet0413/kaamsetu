@@ -24,9 +24,11 @@ async function as<T extends pg.QueryResultRow>(user: string | null, sql: string,
   }
 }
 
-async function newUser() {
+const emailOf = (id: string) => `${id}@example.com`;
+
+async function newUser(confirmed = true) {
   const id = randomUUID();
-  await db.query("insert into auth.users (id) values ($1)", [id]);
+  await db.query("insert into auth.users values ($1, $2, case when $3 then now() end)", [id, emailOf(id), confirmed]);
   return id;
 }
 
@@ -38,8 +40,13 @@ async function newBusiness(name: string) {
 
 async function addMember(business: { id: string; owner: string }, role: string) {
   const user = await newUser();
-  await as(business.owner, "insert into memberships (business_id, user_id, role, display_name) values ($1,$2,$3::member_role,$4)", [business.id, user, role, role]);
+  await as(user, "select public.accept_invitation($1)", [await invite(business, emailOf(user), role)]);
   return user;
+}
+
+async function invite(business: { id: string; owner: string }, email: string, role: string) {
+  const { rows } = await as<{ token: string }>(business.owner, "select public.create_invitation($1,$2,'Staff',$3::member_role) as token", [business.id, email, role]);
+  return rows[0]!.token;
 }
 
 async function addCustomer(user: string, businessId: string, name = "Customer") {
@@ -113,7 +120,7 @@ describe("tenant isolation", () => {
     await expect(addCustomer(b.owner, a.id)).rejects.toThrow(/row-level security/);
     expect((await as(b.owner, "update customers set name = 'x' where id = $1", [customerA])).rowCount).toBe(0);
     expect((await as(b.owner, "delete from customers where id = $1", [customerA])).rowCount).toBe(0);
-    await expect(as(b.owner, "insert into memberships (business_id, user_id, role, display_name) values ($1,$2,'owner','x')", [a.id, b.owner])).rejects.toThrow(/row-level security/);
+    await expect(as(b.owner, "insert into memberships (business_id, user_id, role, display_name) values ($1,$2,'owner','x')", [a.id, b.owner])).rejects.toThrow(/permission denied/);
   });
 
   it("rejects references to another business's records", async () => {
@@ -135,7 +142,7 @@ describe("roles", () => {
   it("lets a manager manage customers but not settings or staff", async () => {
     await expect(addCustomer(manager, a.id)).resolves.toBeTruthy();
     expect((await as(manager, "update businesses set name = 'Hacked' where id = $1", [a.id])).rowCount).toBe(0);
-    await expect(addMember({ id: a.id, owner: manager }, "viewer")).rejects.toThrow(/row-level security/);
+    await expect(addMember({ id: a.id, owner: manager }, "viewer")).rejects.toThrow(/Only an owner/);
     expect((await as(manager, "update memberships set role = 'owner' where user_id = $1", [manager])).rowCount).toBe(0);
     expect(await count(manager, "audit_logs", a.id)).toBe(0);
   });
@@ -161,13 +168,53 @@ describe("roles", () => {
     expect(await count(leaver, "customers", a.id)).toBe(0);
   });
 
-  it("always keeps one owner", async () => {
+  it("always keeps one owner and never deletes memberships", async () => {
     await expect(as(a.owner, "update memberships set role = 'viewer' where user_id = $1", [a.owner])).rejects.toThrow(/at least one active owner/);
-    await expect(as(a.owner, "delete from memberships where user_id = $1", [a.owner])).rejects.toThrow(/at least one active owner/);
+    await expect(as(a.owner, "delete from memberships where user_id = $1", [a.owner])).rejects.toThrow(/permission denied/);
   });
 
   it("allows one business per account at onboarding", async () => {
     await expect(as(a.owner, "select public.create_business('Second','Owner','Main')")).rejects.toThrow(/already belongs/);
+  });
+});
+
+describe("invitations", () => {
+  const accept = (user: string, token: string) => as(user, "select public.accept_invitation($1)", [token]);
+
+  it("needs the invited, confirmed email, and works once", async () => {
+    const invited = await newUser();
+    const token = await invite(a, emailOf(invited).toUpperCase(), "technician");
+    await expect(accept(await newUser(), token)).rejects.toThrow(/not valid/);
+    await accept(invited, token);
+    await expect(accept(invited, token)).rejects.toThrow(/not valid/);
+    const unconfirmed = await newUser(false);
+    await expect(accept(unconfirmed, await invite(a, emailOf(unconfirmed), "viewer"))).rejects.toThrow(/not valid/);
+  });
+
+  it("refuses revoked, replaced and expired links", async () => {
+    const user = await newUser();
+    const first = await invite(a, emailOf(user), "viewer");
+    const second = await invite(a, emailOf(user), "manager");
+    await expect(accept(user, first)).rejects.toThrow(/not valid/);
+    const { rows } = await as<{ id: string }>(a.owner, "select id from invitations where email = $1 and revoked_at is null", [emailOf(user)]);
+    await expect(as(b.owner, "select public.revoke_invitation($1)", [rows[0]!.id])).rejects.toThrow(/not found/);
+    await db.query("update invitations set expires_at = now() where id = $1", [rows[0]!.id]);
+    await expect(accept(user, second)).rejects.toThrow(/not valid/);
+  });
+
+  it("cannot make owners, cross businesses, or expose token hashes", async () => {
+    await expect(invite(a, "x@example.com", "owner")).rejects.toThrow(/check constraint/);
+    await expect(invite({ id: a.id, owner: b.owner }, "x@example.com", "viewer")).rejects.toThrow(/Only an owner/);
+    await expect(as(a.owner, "select token_hash from invitations")).rejects.toThrow(/permission denied/);
+    expect(await count(b.owner, "invitations", a.id)).toBe(0);
+    await expect(accept(b.owner, await invite(a, emailOf(b.owner), "viewer"))).rejects.toThrow(/already belongs/);
+  });
+
+  it("lets a removed person be invited back", async () => {
+    const user = await addMember(a, "viewer");
+    await as(a.owner, "update memberships set active = false where user_id = $1", [user]);
+    await accept(user, await invite(a, emailOf(user), "manager"));
+    expect((await as(user, "select role from memberships where user_id = $1", [user])).rows).toEqual([{ role: "manager" }]);
   });
 });
 

@@ -2,18 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { messages } from "@/lib/i18n/en-IN";
+import { canSeeInvoices } from "@/features/auth/permissions";
+import { messages, type Role } from "@/lib/i18n/en-IN";
 
 const ITEMS = [
   ["dashboard", "⌂"], ["jobs", "🛠"], ["customers", "👤"], ["products", "📦"], ["invoices", "₹"], ["settings", "⚙"],
 ] as const;
 
-export function Nav() {
+export function Nav({ role }: { role: Role }) {
   const path = usePathname();
+  const items = ITEMS.filter(([key]) => key !== "invoices" || canSeeInvoices(role));
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:static md:w-52 md:shrink-0 md:border-t-0 md:border-r">
-      <ul className="grid grid-cols-6 md:flex md:flex-col md:gap-1 md:p-3">
-        {ITEMS.map(([key, icon]) => {
+      <ul className="flex *:flex-1 md:*:flex-none md:flex-col md:gap-1 md:p-3">
+        {items.map(([key, icon]) => {
           const active = path.startsWith(`/${key}`);
           return (
             <li key={key}>

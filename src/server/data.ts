@@ -3,12 +3,16 @@ import type { JobStatus, Role } from "@/lib/i18n/en-IN";
 import { createClient } from "@/lib/supabase/server";
 import type { Context } from "./context";
 import * as demo from "./demo-data";
+import { customerSearch, isUuid } from "@/features/customers/search";
 
 export type Customer = { id: string; name: string; phone: string };
 export type Job = { id: string; reference: string; customer: string; complaint: string; status: JobStatus };
 export type Product = { id: string; name: string; customer: string; serial: string | null; purchaseDate: string | null; warrantyMonths: number | null; extendedMonths: number };
 export type Branch = { id: string; name: string; city: string | null; pincode: string | null };
-export type Member = { id: string; name: string; role: Role };
+export type Member = { id: string; name: string; role: Role; active: boolean };
+export type CustomerDetail = Customer & { email: string | null; address: string | null; pincode: string | null };
+export type ConsentEvent = { channel: string; purpose: string; granted: boolean; source: string; createdAt: string };
+export type Invitation = { id: string; name: string; email: string; role: Role; expiresAt: string };
 
 export const PAGE_SIZE = 50;
 
@@ -17,23 +21,69 @@ function unwrap<T>(result: { data: T | null; error: unknown }): T {
   return result.data;
 }
 
-export async function listCustomers(ctx: Context): Promise<Customer[]> {
-  if (ctx.demo) return demo.demoCustomers;
+export async function listCustomers(ctx: Context, query = "", page = 1): Promise<{ rows: Customer[]; hasMore: boolean }> {
+  const search = customerSearch(query);
+  if (ctx.demo) {
+    const rows = demo.demoCustomers.filter((c) =>
+      search?.column === "phone" ? c.phone.replace(/\D/g, "").includes(search.text) : c.name.toLowerCase().includes((search?.text ?? "").toLowerCase()));
+    return { rows, hasMore: false };
+  }
   const db = await createClient();
-  return unwrap(await db.from("customers").select("id, name, phone").eq("business_id", ctx.businessId).order("name").limit(PAGE_SIZE));
+  let request = db.from("customers").select("id, name, phone").eq("business_id", ctx.businessId);
+  if (search) request = request.ilike(search.column, search.pattern);
+  const from = (page - 1) * PAGE_SIZE;
+  // One extra row tells us whether there is a next page.
+  const rows = unwrap(await request.order("name").order("id").range(from, from + PAGE_SIZE));
+  return { rows: rows.slice(0, PAGE_SIZE), hasMore: rows.length > PAGE_SIZE };
 }
 
-export async function listJobs(ctx: Context): Promise<Job[]> {
-  if (ctx.demo) return demo.demoJobs();
+export async function getCustomer(ctx: Context, id: string): Promise<CustomerDetail | null> {
+  if (ctx.demo) {
+    const found = demo.demoCustomers.find((c) => c.id === id);
+    return found ? { ...found, email: null, address: null, pincode: null } : null;
+  }
+  if (!isUuid(id)) return null;
   const db = await createClient();
-  const rows = unwrap(await db.from("service_requests").select("id, reference, complaint, status, customers(name)").eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(PAGE_SIZE));
+  const { data, error } = await db.from("customers").select("id, name, phone, email, address, pincode").eq("business_id", ctx.businessId).eq("id", id).maybeSingle();
+  if (error) throw new Error("Could not load data");
+  return data;
+}
+
+export async function listConsent(ctx: Context, customerId: string): Promise<ConsentEvent[]> {
+  if (ctx.demo) return [];
+  const db = await createClient();
+  const rows = unwrap(await db.from("consent_events").select("channel, purpose, granted, source, created_at").eq("business_id", ctx.businessId).eq("customer_id", customerId).order("id", { ascending: false }).limit(100));
+  return rows.map((r) => ({ channel: r.channel, purpose: r.purpose, granted: r.granted, source: r.source, createdAt: r.created_at }));
+}
+
+export async function listInvitations(ctx: Context): Promise<Invitation[]> {
+  if (ctx.demo) return [];
+  const db = await createClient();
+  const rows = unwrap(await db.from("invitations").select("id, display_name, email, role, expires_at").eq("business_id", ctx.businessId).is("accepted_at", null).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }));
+  return rows.map((r) => ({ id: r.id, name: r.display_name, email: r.email, role: r.role as Role, expiresAt: r.expires_at }));
+}
+
+export async function listJobs(ctx: Context, customerId?: string): Promise<Job[]> {
+  if (ctx.demo) {
+    const name = demo.demoCustomers.find((c) => c.id === customerId)?.name;
+    return demo.demoJobs().filter((j) => !customerId || j.customer === name);
+  }
+  const db = await createClient();
+  let request = db.from("service_requests").select("id, reference, complaint, status, customers(name)").eq("business_id", ctx.businessId);
+  if (customerId) request = request.eq("customer_id", customerId);
+  const rows = unwrap(await request.order("created_at", { ascending: false }).limit(PAGE_SIZE));
   return rows.map((r) => ({ id: r.id, reference: r.reference, complaint: r.complaint, status: r.status as JobStatus, customer: (r.customers as unknown as { name: string } | null)?.name ?? "" }));
 }
 
-export async function listProducts(ctx: Context): Promise<Product[]> {
-  if (ctx.demo) return demo.demoProducts();
+export async function listProducts(ctx: Context, customerId?: string): Promise<Product[]> {
+  if (ctx.demo) {
+    const name = demo.demoCustomers.find((c) => c.id === customerId)?.name;
+    return demo.demoProducts().filter((p) => !customerId || p.customer === name);
+  }
   const db = await createClient();
-  const rows = unwrap(await db.from("products").select("id, brand, model, serial_number, purchase_date, warranty_months, extended_warranty_months, customers(name)").eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(PAGE_SIZE));
+  let request = db.from("products").select("id, brand, model, serial_number, purchase_date, warranty_months, extended_warranty_months, customers(name)").eq("business_id", ctx.businessId);
+  if (customerId) request = request.eq("customer_id", customerId);
+  const rows = unwrap(await request.order("created_at", { ascending: false }).limit(PAGE_SIZE));
   return rows.map((r) => ({
     id: r.id, name: `${r.brand} ${r.model}`, serial: r.serial_number, purchaseDate: r.purchase_date,
     warrantyMonths: r.warranty_months, extendedMonths: r.extended_warranty_months,
@@ -73,6 +123,6 @@ export async function listBranches(ctx: Context): Promise<Branch[]> {
 export async function listTeam(ctx: Context): Promise<Member[]> {
   if (ctx.demo) return demo.demoTeam;
   const db = await createClient();
-  const rows = unwrap(await db.from("memberships").select("user_id, display_name, role").eq("business_id", ctx.businessId).eq("active", true));
-  return rows.map((r) => ({ id: r.user_id, name: r.display_name, role: r.role as Role }));
+  const rows = unwrap(await db.from("memberships").select("user_id, display_name, role, active").eq("business_id", ctx.businessId).order("created_at"));
+  return rows.map((r) => ({ id: r.user_id, name: r.display_name, role: r.role as Role, active: r.active }));
 }

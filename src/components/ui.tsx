@@ -30,3 +30,14 @@ export function Field({ label, ...props }: { label: string } & ComponentProps<"i
     </label>
   );
 }
+
+export function Select({ label, options, ...props }: { label: string; options: readonly (readonly [string, string])[] } & ComponentProps<"select">) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-sm font-medium">{label}</span>
+      <select {...props} className="min-h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-base">
+        {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+      </select>
+    </label>
+  );
+}

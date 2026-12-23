@@ -1,14 +1,19 @@
 import { ActionForm } from "@/components/action-form";
-import { Card, Field, List, PageTitle } from "@/components/ui";
+import { Card, Field, List, PageTitle, Select } from "@/components/ui";
+import { canManageTeam } from "@/features/auth/permissions";
 import { signOut } from "@/features/auth/actions";
 import { addBranch } from "@/features/business/actions";
+import { inviteStaff, revokeInvitation, updateMember } from "@/features/team/actions";
+import { formatDate, todayInIndia } from "@/lib/format";
 import { messages } from "@/lib/i18n/en-IN";
 import { getContext } from "@/server/context";
-import { listBranches, listTeam } from "@/server/data";
+import { listBranches, listInvitations, listTeam } from "@/server/data";
 
 export default async function SettingsPage() {
   const context = await getContext();
-  const [branches, team] = await Promise.all([listBranches(context), listTeam(context)]);
+  const manage = canManageTeam(context.role);
+  const [branches, team, invitations] = await Promise.all([listBranches(context), listTeam(context), manage ? listInvitations(context) : []]);
+  const roles = [["technician", messages.roles.technician], ["manager", messages.roles.manager], ["viewer", messages.roles.viewer]] as const;
   return (
     <>
       <PageTitle>Settings</PageTitle>
@@ -32,10 +37,49 @@ export default async function SettingsPage() {
       <h2 className="mt-6 mb-2 text-lg font-semibold">Team</h2>
       <List>
         {team.map((m) => (
-          <li key={m.id} className="p-3">{m.name}<span className="text-sm text-slate-600"> · {messages.roles[m.role]}</span></li>
+          <li key={m.id} className="p-3">
+            {m.name}<span className="text-sm text-slate-600"> · {messages.roles[m.role]}{m.active ? "" : " · Access removed"}</span>
+            {manage && m.role !== "owner" && (
+              <details>
+                <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-teal-800">Change {m.name}</summary>
+                <ActionForm action={updateMember} submitLabel="Save">
+                  <input type="hidden" name="userId" value={m.id} />
+                  <Select label="Role" name="role" options={roles} defaultValue={m.role} />
+                  <Select label="Access" name="access" options={[["active", "Can sign in"], ["removed", "Removed"]]} defaultValue={m.active ? "active" : "removed"} />
+                </ActionForm>
+              </details>
+            )}
+          </li>
         ))}
       </List>
-      <p className="mt-2 text-sm text-slate-600">Inviting staff is milestone 1.</p>
+      {manage && (
+        <>
+          <h2 className="mt-6 mb-2 text-lg font-semibold">Invite staff</h2>
+          <Card>
+            <ActionForm action={inviteStaff} submitLabel="Create invitation link">
+              <Field label="Their name" name="name" required />
+              <Field label="Their email" name="email" type="email" autoComplete="off" required />
+              <Select label="Their role" name="role" options={roles} />
+              <Select label="Their branch" name="branchId" options={branches.map((b) => [b.id, b.name] as const)} />
+            </ActionForm>
+          </Card>
+          {invitations.length > 0 && (
+            <div className="mt-3">
+              <List>
+                {invitations.map((i) => (
+                  <li key={i.id} className="flex items-center justify-between gap-3 p-3 text-sm">
+                    <span>{i.name} · {messages.roles[i.role]}<br />{i.email} · until {formatDate(todayInIndia(new Date(i.expiresAt)))}</span>
+                    <form action={revokeInvitation}>
+                      <input type="hidden" name="id" value={i.id} />
+                      <button className="min-h-11 underline">Cancel invite</button>
+                    </form>
+                  </li>
+                ))}
+              </List>
+            </div>
+          )}
+        </>
+      )}
       {!context.demo && (
         <form action={signOut} className="mt-6">
           <button className="min-h-12 w-full rounded-lg border border-slate-300 bg-white font-semibold">Sign out</button>

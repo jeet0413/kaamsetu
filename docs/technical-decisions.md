@@ -11,7 +11,7 @@
 | 7 | Demo mode only when Supabase is entirely unset | Previews without credentials; half-configuration fails | Demo is read-only |
 | 8 | Fixed four roles | Covers the PRD personas | Custom roles deferred |
 | 9 | One business per account at onboarding | Avoids accidental duplicates | Schema already allows more |
-| 10 | Warranty covers through the day before the anniversary | A product sold exactly one year ago on a one-year warranty shows expired, as in FR-09 | **Please confirm**: some warranty cards count the anniversary |
+| 10 | Warranty covers through the day before the anniversary | A product sold exactly one year ago on a one-year warranty shows expired, as in FR-09 | Confirmed by the product owner, 21/12/2026 |
 
 ## PRD issues and proposed resolutions
 
@@ -39,9 +39,12 @@ External facts below were checked by web search on 21/12/2026. Several come from
 | 18 | "₹500/mileage" in FR-11 is unclear. | Configurable flat travel charge. |
 | 19 | PRD citation markers such as 【84†…】 are not resolvable links. | Do not reuse its market figures publicly until sourced. |
 
+## Product owner answers (21/12/2026)
+
+- The PRD file is not added to this repository while it is public.
+- The anniversary date is not covered (decision 10).
+- The first pilot businesses are repair businesses.
+
 ## Open questions for the product owner
 
-1. Should the anniversary date count as covered (decision 10)?
-2. Is this repository meant to be public? The documents describe the product.
-3. Will pilot businesses sell products, only repair them, or both?
-4. Who is the data contact for privacy requests?
+1. Who is the data contact for privacy requests?

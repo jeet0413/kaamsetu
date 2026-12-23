@@ -51,7 +51,9 @@ Enforcement is in PostgreSQL, so an application bug cannot widen access:
 - A business always keeps one active owner.
 - The app uses only the publishable key and the user's session. No service-role key.
 
-Known limits, to close in milestone 1: an owner can add a membership by user ID without the invitee's consent (IDs are not discoverable; invitations will replace direct insert), and customer consent cannot yet be recorded from the interface.
+**Joining a team.** The owner creates an invitation and shares its link. Accepting needs the secret link and a confirmed account with the invited email; links last 7 days, work once and can be cancelled. Only a hash of the token is stored. Memberships cannot be inserted or deleted directly; removing a person deactivates them.
+
+Known limits: keep email confirmation **on** in production, otherwise the email match proves nothing. Phone-number invitations wait for SMS. A technician sees no consent history.
 
 ## Data model
 
@@ -59,6 +61,7 @@ Known limits, to close in milestone 1: an owner can add a membership by user ID 
 erDiagram
   businesses ||--o{ branches : has
   businesses ||--o{ memberships : has
+  businesses ||--o{ invitations : issues
   businesses ||--o{ customers : has
   businesses ||--o{ audit_logs : records
   customers ||--o{ consent_events : gives
@@ -68,7 +71,7 @@ erDiagram
   memberships |o--o{ service_requests : assigned
 ```
 
-Planned tables: `warranty_terms` (per component), `warranty_claims`, `repair_estimates`, `job_events`, `attachments`, `invoices`, `invoice_lines`, `payments`, `amc_contracts`, `notification_outbox`, `webhook_events`, `invitations`.
+Planned tables: `warranty_terms` (per component), `warranty_claims`, `repair_estimates`, `job_events`, `attachments`, `invoices`, `invoice_lines`, `payments`, `amc_contracts`, `notification_outbox`, `webhook_events`.
 
 ## Rules that shape the design
 

@@ -21,9 +21,9 @@ export const demoJobs = (): Job[] => [
 ];
 
 export const demoProducts = (): Product[] => [
-  { id: "p1", name: "Sample Split AC 1.5T", customer: "Demo Customer Agarwal", serial: "DEMO-AC-001", purchaseDate: monthsAgo(12, 20), warrantyMonths: 12, extendedMonths: 0 },
-  { id: "p2", name: "Sample RO Purifier", customer: "Demo Customer Kulkarni", serial: "DEMO-RO-002", purchaseDate: monthsAgo(30), warrantyMonths: 12, extendedMonths: 0 },
-  { id: "p3", name: "Sample Refrigerator", customer: "Demo Customer Shaikh", serial: "DEMO-FR-003", purchaseDate: monthsAgo(3), warrantyMonths: 12, extendedMonths: 24 },
+  { id: "p1", name: "Sample Split AC 1.5T", customer: "Demo Customer Agarwal", serial: "DEMO-AC-001", purchaseDate: monthsAgo(12, 20), warrantyMonths: 12, extendedMonths: 0, proofOnFile: false },
+  { id: "p2", name: "Sample RO Purifier", customer: "Demo Customer Kulkarni", serial: "DEMO-RO-002", purchaseDate: monthsAgo(30), warrantyMonths: 12, extendedMonths: 0, proofOnFile: false },
+  { id: "p3", name: "Sample Refrigerator", customer: "Demo Customer Shaikh", serial: "DEMO-FR-003", purchaseDate: monthsAgo(3), warrantyMonths: 12, extendedMonths: 24, proofOnFile: true },
 ];
 
 export const demoBranches: Branch[] = [{ id: "b1", name: "Pune Main (demo)", city: "Pune", pincode: "411001" }];

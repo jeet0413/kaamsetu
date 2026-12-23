@@ -7,7 +7,11 @@ import { customerSearch, isUuid } from "@/features/customers/search";
 
 export type Customer = { id: string; name: string; phone: string };
 export type Job = { id: string; reference: string; customer: string; complaint: string; status: JobStatus };
-export type Product = { id: string; name: string; customer: string; serial: string | null; purchaseDate: string | null; warrantyMonths: number | null; extendedMonths: number };
+export type Product = { id: string; name: string; customer: string; serial: string | null; purchaseDate: string | null; warrantyMonths: number | null; extendedMonths: number; proofOnFile: boolean };
+export type ProductDetail = Product & {
+  customerId: string; brand: string; model: string; invoiceNumber: string | null;
+  warrantyType: string; soldByBusiness: boolean; notes: string | null;
+};
 export type Branch = { id: string; name: string; city: string | null; pincode: string | null };
 export type Member = { id: string; name: string; role: Role; active: boolean };
 export type CustomerDetail = Customer & { email: string | null; address: string | null; pincode: string | null };
@@ -81,12 +85,12 @@ export async function listProducts(ctx: Context, customerId?: string): Promise<P
     return demo.demoProducts().filter((p) => !customerId || p.customer === name);
   }
   const db = await createClient();
-  let request = db.from("products").select("id, brand, model, serial_number, purchase_date, warranty_months, extended_warranty_months, customers(name)").eq("business_id", ctx.businessId);
+  let request = db.from("products").select("id, brand, model, serial_number, purchase_date, warranty_months, extended_warranty_months, proof_on_file, customers(name)").eq("business_id", ctx.businessId);
   if (customerId) request = request.eq("customer_id", customerId);
   const rows = unwrap(await request.order("created_at", { ascending: false }).limit(PAGE_SIZE));
   return rows.map((r) => ({
     id: r.id, name: `${r.brand} ${r.model}`, serial: r.serial_number, purchaseDate: r.purchase_date,
-    warrantyMonths: r.warranty_months, extendedMonths: r.extended_warranty_months,
+    warrantyMonths: r.warranty_months, extendedMonths: r.extended_warranty_months, proofOnFile: r.proof_on_file,
     customer: (r.customers as unknown as { name: string } | null)?.name ?? "",
   }));
 }
@@ -125,4 +129,39 @@ export async function listTeam(ctx: Context): Promise<Member[]> {
   const db = await createClient();
   const rows = unwrap(await db.from("memberships").select("user_id, display_name, role, active").eq("business_id", ctx.businessId).order("created_at"));
   return rows.map((r) => ({ id: r.user_id, name: r.display_name, role: r.role as Role, active: r.active }));
+}
+
+const productColumns = "id, customer_id, brand, model, serial_number, invoice_number, purchase_date, warranty_type, warranty_months, extended_warranty_months, sold_by_business, proof_on_file, warranty_notes, customers(name)";
+
+type ProductRow = {
+  id: string; customer_id: string; brand: string; model: string; serial_number: string | null; invoice_number: string | null;
+  purchase_date: string | null; warranty_type: string; warranty_months: number | null; extended_warranty_months: number;
+  sold_by_business: boolean; proof_on_file: boolean; warranty_notes: string | null; customers: unknown;
+};
+
+const toDetail = (r: ProductRow): ProductDetail => ({
+  id: r.id, customerId: r.customer_id, brand: r.brand, model: r.model, name: `${r.brand} ${r.model}`,
+  serial: r.serial_number, invoiceNumber: r.invoice_number, purchaseDate: r.purchase_date,
+  warrantyType: r.warranty_type, warrantyMonths: r.warranty_months, extendedMonths: r.extended_warranty_months,
+  soldByBusiness: r.sold_by_business, proofOnFile: r.proof_on_file, notes: r.warranty_notes,
+  customer: (r.customers as { name: string } | null)?.name ?? "",
+});
+
+export async function getProduct(ctx: Context, id: string): Promise<ProductDetail | null> {
+  if (ctx.demo) {
+    const p = demo.demoProducts().find((x) => x.id === id);
+    return p ? { ...p, customerId: "c1", brand: p.name, model: "", invoiceNumber: null, warrantyType: "manufacturer", soldByBusiness: true, notes: null } : null;
+  }
+  if (!isUuid(id)) return null;
+  const db = await createClient();
+  const { data, error } = await db.from("products").select(productColumns).eq("business_id", ctx.businessId).eq("id", id).maybeSingle();
+  if (error) throw new Error("Could not load data");
+  return data ? toDetail(data as ProductRow) : null;
+}
+
+export async function customerOptions(ctx: Context): Promise<(readonly [string, string])[]> {
+  if (ctx.demo) return demo.demoCustomers.map((c) => [c.id, c.name] as const);
+  const db = await createClient();
+  const rows = unwrap(await db.from("customers").select("id, name, phone").eq("business_id", ctx.businessId).order("name").limit(500));
+  return rows.map((c) => [c.id, `${c.name} · ${c.phone}`] as const);
 }

@@ -69,8 +69,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       )}
       {editable && <Link href={`/products/new?customer=${customer.id}`} className="mt-2 block min-h-11 py-2 font-semibold text-teal-800 underline">Register an appliance</Link>}
       <h2 className="mt-6 mb-2 text-lg font-semibold">Jobs</h2>
+      {editable && <Link href={`/jobs/new?customer=${customer.id}`} className="mb-2 block min-h-11 py-2 font-semibold text-teal-800 underline">Create a job</Link>}
       {jobs.length === 0 ? <Empty>No jobs yet.</Empty> : (
-        <List>{jobs.map((j) => <li key={j.id} className="p-3 text-sm">{j.reference} · {messages.status[j.status]} · {j.complaint}</li>)}</List>
+        <List>{jobs.map((j) => <li key={j.id}><Link href={`/jobs/${j.id}`} className="block p-3 text-sm">{j.reference} · {messages.status[j.status]} · {j.complaint}</Link></li>)}</List>
       )}
 
       {editable && (

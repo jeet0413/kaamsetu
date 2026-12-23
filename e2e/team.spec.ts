@@ -5,6 +5,17 @@ test.skip(!process.env.NEXT_PUBLIC_SUPABASE_URL, "Needs a Supabase stack");
 const PASSWORD = "correct-horse-battery";
 const stamp = Date.now();
 
+async function createJob(owner: Page, complaint: string) {
+  await owner.goto("/jobs/new");
+  await owner.getByLabel("Customer").selectOption({ label: "Agarwal · +919876543210" });
+  await owner.getByRole("button", { name: "Continue" }).click();
+  await owner.getByLabel("Appliance").selectOption({ label: "Voltas 183V · SN-100" });
+  await owner.getByLabel("What is the problem?").fill(complaint);
+  await owner.getByRole("button", { name: "Create job" }).click();
+  await expect(owner.getByRole("heading", { level: 1 })).toContainText("KS-");
+  return owner.url();
+}
+
 async function fillCredentials(page: Page, email: string, button: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(PASSWORD);
@@ -112,6 +123,37 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
   await expect(technician.getByRole("link", { name: "Invoices" })).toHaveCount(0);
   await technician.goto("/customers");
   await expect(technician.getByText("No customers yet.")).toBeVisible();
+
+  await test.step("create, schedule and complete a repair job", async () => {
+    const jobUrl = await createJob(owner, "AC not cooling");
+    await expect(owner.getByText(/does not guarantee a free repair/)).toBeVisible();
+    await createJob(owner, "Unassigned second job");
+
+    await owner.goto(jobUrl);
+    await owner.getByLabel("Assign to").selectOption({ label: "Technician person" });
+    await owner.getByLabel("Date and time").fill("2027-03-01T10:30");
+    await owner.getByRole("button", { name: "Schedule job" }).click();
+    await expect(owner.getByText("Scheduled.")).toBeVisible();
+    await owner.reload();
+    await expect(owner.getByText("Status: Scheduled")).toBeVisible();
+    await expect(owner.getByText(/Visit: 01\/03\/2027, 10:30 am/)).toBeVisible();
+
+    await technician.goto("/jobs");
+    await expect(technician.getByRole("main").getByRole("listitem")).toHaveCount(1);
+    await technician.getByRole("link", { name: /AC not cooling/ }).click();
+    await expect(technician.getByText("Cancel this job")).toHaveCount(0);
+    await expect(technician.getByText("Schedule job")).toHaveCount(0);
+    for (const [button, status] of [["Start travelling", "En route"], ["I have arrived", "Arrived"], ["Start work", "In progress"], ["Mark work completed", "Completed"]]) {
+      await technician.getByRole("button", { name: button! }).click();
+      await expect(technician.getByText(`Status: ${status}`)).toBeVisible();
+    }
+    await technician.goto("/customers");
+    await expect(technician.getByRole("main").getByRole("listitem")).toHaveCount(1);
+
+    await owner.goto(jobUrl);
+    await expect(owner.getByText("Status: Completed")).toBeVisible();
+    await expect(owner.getByRole("listitem").filter({ hasText: "Arrived" })).toHaveCount(1);
+  });
 
   await test.step("removing access takes effect", async () => {
     await owner.goto("/settings");

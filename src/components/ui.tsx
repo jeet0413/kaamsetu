@@ -41,3 +41,12 @@ export function Select({ label, options, ...props }: { label: string; options: r
     </label>
   );
 }
+
+export function Textarea({ label, ...props }: { label: string } & ComponentProps<"textarea">) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-sm font-medium">{label}</span>
+      <textarea rows={3} {...props} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base" />
+    </label>
+  );
+}

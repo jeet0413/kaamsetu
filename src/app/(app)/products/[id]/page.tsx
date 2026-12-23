@@ -29,6 +29,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         </ul>
         <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{messages.warrantyDisclaimer}</p>
       </Card>
+      {editable && <Link href={`/jobs/new?customer=${product.customerId}&product=${product.id}`} className="mt-3 flex min-h-12 items-center justify-center rounded-lg bg-teal-700 font-semibold text-white">Create a repair job</Link>}
       <Link href={`/customers/${product.customerId}`} className="mt-3 block min-h-11 py-2 font-semibold text-teal-800 underline">View customer</Link>
       {editable && (
         <details className="mt-3">

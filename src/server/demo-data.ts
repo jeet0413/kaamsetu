@@ -15,9 +15,9 @@ export const demoCustomers: Customer[] = [
 ];
 
 export const demoJobs = (): Job[] => [
-  { id: "j1", reference: "KS-DEMO-001", customer: "Demo Customer Agarwal", complaint: "AC not cooling", status: "scheduled" },
-  { id: "j2", reference: "KS-DEMO-002", customer: "Demo Customer Kulkarni", complaint: "RO water flow is low", status: "requested" },
-  { id: "j3", reference: "KS-DEMO-003", customer: "Demo Customer Shaikh", complaint: "Refrigerator making noise", status: "completed" },
+  { id: "j1", reference: "KS-DEMO-001", customer: "Demo Customer Agarwal", complaint: "AC not cooling", status: "scheduled", scheduledAt: new Date(Date.now() + 86_400_000).toISOString(), assignee: "Ravi (demo)" },
+  { id: "j2", reference: "KS-DEMO-002", customer: "Demo Customer Kulkarni", complaint: "RO water flow is low", status: "requested", scheduledAt: null, assignee: null },
+  { id: "j3", reference: "KS-DEMO-003", customer: "Demo Customer Shaikh", complaint: "Refrigerator making noise", status: "completed", scheduledAt: null, assignee: "Ravi (demo)" },
 ];
 
 export const demoProducts = (): Product[] => [

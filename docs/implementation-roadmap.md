@@ -20,11 +20,15 @@ Start the WhatsApp business verification and template approval during milestone 
 
 On 22/12/2026 the product owner chose product registration before repair jobs. Milestone 2 below is therefore built first; milestone 3 (jobs) follows.
 
-## Next: milestone 3, repair jobs
+## Done in milestone 3
 
-1. Create a job from a customer and appliance; complaint, preferred date and time.
-2. Warranty check on the job, with the disclaimer.
-3. Assign a technician, schedule, and move through the job statuses.
-4. Technician phone view of assigned jobs.
+Repair jobs: intake from a customer and appliance, warranty check on the job, scheduling and assignment, technician phone view, status history.
 
-Still to do from milestone 2: private invoice and warranty card upload, component-level warranties, a product catalogue and owner override with a reason.
+## Next: milestone 4, estimates, invoices and payments
+
+1. Repair estimate with the manufacturer-authorised and independent options, the warranty-risk disclosure and the customer's recorded choice.
+2. Invoice with GST lines, rounding tests and PDF.
+3. UPI payment request, cash and part payments; "awaiting confirmation" until verified.
+4. Move jobs to invoiced and paid from the invoice.
+
+Still open from earlier milestones: private invoice and warranty card upload, component warranties, job photos and signatures, offline technician updates.

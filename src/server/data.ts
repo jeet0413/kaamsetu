@@ -4,9 +4,12 @@ import { createClient } from "@/lib/supabase/server";
 import type { Context } from "./context";
 import * as demo from "./demo-data";
 import { customerSearch, isUuid } from "@/features/customers/search";
+import { CLOSED_STATUSES, OPEN_STATUSES } from "@/features/jobs/status";
 
 export type Customer = { id: string; name: string; phone: string };
-export type Job = { id: string; reference: string; customer: string; complaint: string; status: JobStatus };
+export type Job = { id: string; reference: string; customer: string; complaint: string; status: JobStatus; scheduledAt: string | null; assignee: string | null };
+export type JobDetail = Job & { customerId: string; customerPhone: string; productId: string | null; assignedTo: string | null; preferredAt: string | null; createdAt: string };
+export type JobEvent = { status: JobStatus; note: string | null; createdAt: string };
 export type Product = { id: string; name: string; customer: string; serial: string | null; purchaseDate: string | null; warrantyMonths: number | null; extendedMonths: number; proofOnFile: boolean };
 export type ProductDetail = Product & {
   customerId: string; brand: string; model: string; invoiceNumber: string | null;
@@ -67,16 +70,58 @@ export async function listInvitations(ctx: Context): Promise<Invitation[]> {
   return rows.map((r) => ({ id: r.id, name: r.display_name, email: r.email, role: r.role as Role, expiresAt: r.expires_at }));
 }
 
-export async function listJobs(ctx: Context, customerId?: string): Promise<Job[]> {
+const jobColumns = "id, reference, complaint, status, scheduled_at, assigned_to, customers(name), memberships(display_name)";
+
+type JobRow = { id: string; reference: string; complaint: string; status: string; scheduled_at: string | null; customers: unknown; memberships: unknown };
+
+const toJob = (r: JobRow): Job => ({
+  id: r.id, reference: r.reference, complaint: r.complaint, status: r.status as JobStatus, scheduledAt: r.scheduled_at,
+  customer: (r.customers as { name: string } | null)?.name ?? "",
+  assignee: (r.memberships as { display_name: string } | null)?.display_name ?? null,
+});
+
+export async function listJobs(ctx: Context, customerId?: string, view: "open" | "closed" | "all" = "all"): Promise<Job[]> {
   if (ctx.demo) {
     const name = demo.demoCustomers.find((c) => c.id === customerId)?.name;
-    return demo.demoJobs().filter((j) => !customerId || j.customer === name);
+    const closed = ["completed", "invoiced", "paid", "cancelled"];
+    return demo.demoJobs().filter((j) => (!customerId || j.customer === name) && (view === "all" || closed.includes(j.status) === (view === "closed")));
   }
   const db = await createClient();
-  let request = db.from("service_requests").select("id, reference, complaint, status, customers(name)").eq("business_id", ctx.businessId);
+  let request = db.from("service_requests").select(jobColumns).eq("business_id", ctx.businessId);
   if (customerId) request = request.eq("customer_id", customerId);
-  const rows = unwrap(await request.order("created_at", { ascending: false }).limit(PAGE_SIZE));
-  return rows.map((r) => ({ id: r.id, reference: r.reference, complaint: r.complaint, status: r.status as JobStatus, customer: (r.customers as unknown as { name: string } | null)?.name ?? "" }));
+  if (view !== "all") request = request.in("status", view === "open" ? OPEN_STATUSES : CLOSED_STATUSES);
+  request = view === "open"
+    ? request.order("scheduled_at", { ascending: true, nullsFirst: false }).order("created_at", { ascending: false })
+    : request.order("created_at", { ascending: false });
+  return unwrap(await request.limit(PAGE_SIZE)).map((r) => toJob(r as JobRow));
+}
+
+export async function getJob(ctx: Context, id: string): Promise<JobDetail | null> {
+  if (ctx.demo) {
+    const j = demo.demoJobs().find((x) => x.id === id);
+    if (!j) return null;
+    const c = demo.demoCustomers.find((x) => x.name === j.customer);
+    return { ...j, customerId: c?.id ?? "c1", customerPhone: c?.phone ?? "", productId: null, assignedTo: null, preferredAt: null, createdAt: new Date().toISOString() };
+  }
+  if (!isUuid(id)) return null;
+  const db = await createClient();
+  const { data, error } = await db.from("service_requests")
+    .select(`${jobColumns}, customer_id, product_id, preferred_at, created_at`.replace("customers(name)", "customers(name, phone)"))
+    .eq("business_id", ctx.businessId).eq("id", id).maybeSingle();
+  if (error) throw new Error("Could not load data");
+  if (!data) return null;
+  const r = data as unknown as JobRow & { customer_id: string; product_id: string | null; assigned_to: string | null; preferred_at: string | null; created_at: string };
+  return {
+    ...toJob(r), customerId: r.customer_id, customerPhone: (r.customers as { phone: string } | null)?.phone ?? "",
+    productId: r.product_id, assignedTo: r.assigned_to, preferredAt: r.preferred_at, createdAt: r.created_at,
+  };
+}
+
+export async function listJobEvents(ctx: Context, jobId: string): Promise<JobEvent[]> {
+  if (ctx.demo) return [{ status: "requested", note: null, createdAt: new Date().toISOString() }];
+  const db = await createClient();
+  const rows = unwrap(await db.from("job_events").select("status, note, created_at").eq("business_id", ctx.businessId).eq("job_id", jobId).order("id"));
+  return rows.map((r) => ({ status: r.status as JobStatus, note: r.note, createdAt: r.created_at }));
 }
 
 export async function listProducts(ctx: Context, customerId?: string): Promise<Product[]> {

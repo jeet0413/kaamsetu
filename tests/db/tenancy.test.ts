@@ -125,7 +125,7 @@ describe("tenant isolation", () => {
 
   it("rejects references to another business's records", async () => {
     await expect(addJob(a.owner, a.id, customerB)).rejects.toThrow(/foreign key/);
-    await expect(addJob(a.owner, a.id, customerA, b.owner)).rejects.toThrow(/foreign key/);
+    await expect(addJob(a.owner, a.id, customerA, b.owner)).rejects.toThrow(/must be an active/);
   });
 
   it("does not let a row move between businesses", async () => {
@@ -218,6 +218,45 @@ describe("invitations", () => {
   });
 });
 
+describe("repair jobs", () => {
+  const schedule = (user: string, jobId: string, assignee: string) =>
+    as(user, "select public.schedule_job($1,$2,now() + interval '1 day')", [jobId, assignee]);
+  const setStatus = (user: string, jobId: string, status: string, note: string | null = null) =>
+    as(user, "select public.set_job_status($1,$2::job_status,$3)", [jobId, status, note]);
+
+  it("lets managers schedule, but only to active staff of the same business", async () => {
+    const job = await addJob(manager, a.id, customerA);
+    await expect(schedule(viewer, job.id, technician)).rejects.toThrow(/Job not found/);
+    await expect(schedule(technician, job.id, technician)).rejects.toThrow(/Job not found/);
+    await expect(schedule(b.owner, job.id, technician)).rejects.toThrow(/Job not found/);
+    await expect(schedule(manager, job.id, viewer)).rejects.toThrow(/must be an active/);
+    await expect(schedule(manager, job.id, b.owner)).rejects.toThrow(/must be an active/);
+    await schedule(manager, job.id, technician);
+    expect((await as(manager, "select status from service_requests where id = $1", [job.id])).rows).toEqual([{ status: "scheduled" }]);
+  });
+
+  it("lets a technician progress only their own job, and records history", async () => {
+    const mine = await addJob(a.owner, a.id, customerA);
+    const theirs = await addJob(a.owner, a.id, customerA);
+    await schedule(a.owner, mine.id, technician);
+    await schedule(a.owner, theirs.id, manager);
+    await setStatus(technician, mine.id, "en_route", "Leaving now");
+    await expect(setStatus(technician, theirs.id, "en_route")).rejects.toThrow(/cannot make this change/);
+    await expect(setStatus(technician, mine.id, "cancelled")).rejects.toThrow(/cannot make this change/);
+    await expect(setStatus(technician, mine.id, "scheduled")).rejects.toThrow(/cannot make this change/);
+    const events = await as(technician, "select status, note from job_events where job_id = $1 order by id", [mine.id]);
+    expect(events.rows).toEqual([{ status: "requested", note: null }, { status: "scheduled", note: null }, { status: "en_route", note: "Leaving now" }]);
+    expect((await as(technician, "select 1 from job_events where job_id = $1", [theirs.id])).rowCount).toBe(0);
+  });
+
+  it("does not let another business or a viewer change a job", async () => {
+    const job = await addJob(a.owner, a.id, customerA);
+    await expect(setStatus(b.owner, job.id, "cancelled")).rejects.toThrow(/Job not found/);
+    await expect(setStatus(viewer, job.id, "cancelled")).rejects.toThrow(/cannot make this change/);
+    await setStatus(a.owner, job.id, "cancelled", "Customer changed their mind");
+  });
+});
+
 describe("integrity", () => {
   it("numbers jobs per business and starts them as requested", async () => {
     const c = await newBusiness("Gamma");
@@ -231,10 +270,13 @@ describe("integrity", () => {
 
   it("enforces the job status order", async () => {
     const job = await addJob(a.owner, a.id, customerA);
-    const move = (status: string) => as(a.owner, "update service_requests set status = $1 where id = $2", [status, job.id]);
+    const move = (status: string) => as(a.owner, "select public.set_job_status($1, $2::job_status)", [job.id, status]);
     await expect(move("completed")).rejects.toThrow(/Invalid job status/);
-    for (const s of ["scheduled", "en_route", "arrived", "in_progress", "completed"]) await move(s);
+    await expect(move("scheduled")).rejects.toThrow(/needs a technician/);
+    await as(a.owner, "select public.schedule_job($1,$2,now() + interval '1 day')", [job.id, technician]);
+    for (const s of ["en_route", "arrived", "in_progress", "completed"]) await move(s);
     await expect(move("cancelled")).rejects.toThrow(/Invalid job status/);
+    await expect(move("paid")).rejects.toThrow(/recorded on the invoice/);
   });
 
   it("rejects a duplicate serial for the same brand", async () => {

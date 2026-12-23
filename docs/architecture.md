@@ -71,12 +71,15 @@ erDiagram
   memberships |o--o{ service_requests : assigned
 ```
 
-Planned tables: `warranty_terms` (per component), `warranty_claims`, `repair_estimates`, `job_events`, `attachments`, `invoices`, `invoice_lines`, `payments`, `amc_contracts`, `notification_outbox`, `webhook_events`.
+`job_events` records status history. Planned tables: `warranty_terms` (per component), `warranty_claims`, `repair_estimates`, `job_events`, `attachments`, `invoices`, `invoice_lines`, `payments`, `amc_contracts`, `notification_outbox`, `webhook_events`.
 
 ## Rules that shape the design
 
 - **Warranty is never a promise.** The date check returns only `within_period`, `expired` or `unknown`. A free repair depends on recorded approval.
 - **Job states:** requested → scheduled → en route → arrived → in progress → completed → invoiced → paid, with cancel before completion. The database rejects other moves.
+- **Who moves a job:** managers and owners schedule, reassign, cancel and move any valid step; a technician can only progress a job assigned to them (en route, arrived, in progress, completed). Both go through two database functions, `schedule_job` and `set_job_status`, so these rules do not depend on the app. Invoiced and paid are set only by billing (milestone 4).
+- **Assignees** must be active technicians, managers or owners of the same business. If a technician's access is removed, their open jobs need reassigning by hand.
+- **History:** every status change is stored with time and optional note in `job_events`, visible to whoever can see the job.
 - **Money** is integer paise. **Dates** are shown as DD/MM/YYYY and business days use `Asia/Kolkata`.
 - **Consent** is an append-only history per channel and purpose.
 - **Audit** records who changed which fields, not the values.

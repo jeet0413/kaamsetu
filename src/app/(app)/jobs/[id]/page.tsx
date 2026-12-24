@@ -2,25 +2,31 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, List, PageTitle, Select } from "@/components/ui";
-import { canManageJobs } from "@/features/auth/permissions";
+import { canBill, canManageJobs, canSeeInvoices } from "@/features/auth/permissions";
+import { createEstimate, createInvoice } from "@/features/billing/actions";
 import { changeJobStatus, scheduleJob } from "@/features/jobs/actions";
 import { canCancelJob, canScheduleJob, nextStep } from "@/features/jobs/status";
 import { warrantySummary } from "@/features/warranty/summary";
 import { formatDateTime, todayInIndia } from "@/lib/format";
 import { messages } from "@/lib/i18n/en-IN";
 import { getContext } from "@/server/context";
-import { getJob, getProduct, listJobEvents, listTeam } from "@/server/data";
+import { getJob, getProduct, invoiceForJob, latestEstimateForJob, listJobEvents, listTeam } from "@/server/data";
 
 export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const context = await getContext();
   const job = await getJob(context, id);
   if (!job) notFound();
-  const [events, product, team] = await Promise.all([
+  const money = canSeeInvoices(context.role);
+  const [events, product, team, estimate, invoice] = await Promise.all([
     listJobEvents(context, id),
     job.productId ? getProduct(context, job.productId) : null,
     canManageJobs(context.role) ? listTeam(context) : [],
+    money ? latestEstimateForJob(context, id) : null,
+    money ? invoiceForJob(context, id) : null,
   ]);
+  const billable = !["requested", "cancelled"].includes(job.status);
+  const open = ["scheduled", "en_route", "arrived", "in_progress"].includes(job.status);
   const step = nextStep(job, context.role, context.userId);
   const staff = team.filter((m) => m.active && m.role !== "viewer").map((m) => [m.id, m.name] as const);
   const phone = job.customerPhone.replace(/[^\d+]/g, "");
@@ -95,7 +101,26 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           </Card>
         </details>
       )}
-      {job.status === "completed" && <p className="mt-3 text-sm text-slate-600">Invoicing is built in a later milestone.</p>}
+      {money && billable && (
+        <>
+          <h2 className="mt-6 mb-2 text-lg font-semibold">Estimate and invoice</h2>
+          <Card>
+            {estimate && <p className="mb-2"><Link href={`/estimates/${estimate.id}`} className="font-medium underline">View estimate</Link> <span className="text-sm text-slate-600">({estimate.status})</span></p>}
+            {invoice && <p className="mb-2"><Link href={`/invoices/${invoice.id}`} className="font-medium underline">{invoice.number ?? "View draft invoice"}</Link> <span className="text-sm text-slate-600">({invoice.status})</span></p>}
+            {canBill(context.role) && open && (!estimate || ["accepted", "declined"].includes(estimate.status)) && (
+              <ActionForm action={createEstimate} submitLabel="Start a repair estimate">
+                <input type="hidden" name="jobId" value={job.id} />
+              </ActionForm>
+            )}
+            {canBill(context.role) && job.status === "completed" && !invoice && (
+              <ActionForm action={createInvoice} submitLabel="Create invoice">
+                <input type="hidden" name="jobId" value={job.id} />
+              </ActionForm>
+            )}
+            {!estimate && !invoice && !canBill(context.role) && <p className="text-sm">Nothing yet.</p>}
+          </Card>
+        </>
+      )}
 
       <h2 className="mt-6 mb-2 text-lg font-semibold">History</h2>
       <List>

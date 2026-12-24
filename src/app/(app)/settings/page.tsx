@@ -2,22 +2,36 @@ import { ActionForm } from "@/components/action-form";
 import { Card, Field, List, PageTitle, Select } from "@/components/ui";
 import { canManageTeam } from "@/features/auth/permissions";
 import { signOut } from "@/features/auth/actions";
+import { updateBusinessProfile } from "@/features/billing/actions";
 import { addBranch } from "@/features/business/actions";
 import { inviteStaff, revokeInvitation, updateMember } from "@/features/team/actions";
 import { formatDate, todayInIndia } from "@/lib/format";
 import { messages } from "@/lib/i18n/en-IN";
 import { getContext } from "@/server/context";
-import { listBranches, listInvitations, listTeam } from "@/server/data";
+import { getBusinessProfile, listBranches, listInvitations, listTeam } from "@/server/data";
 
 export default async function SettingsPage() {
   const context = await getContext();
   const manage = canManageTeam(context.role);
-  const [branches, team, invitations] = await Promise.all([listBranches(context), listTeam(context), manage ? listInvitations(context) : []]);
+  const [branches, team, invitations, profile] = await Promise.all([listBranches(context), listTeam(context), manage ? listInvitations(context) : [], manage ? getBusinessProfile(context) : null]);
   const roles = [["technician", messages.roles.technician], ["manager", messages.roles.manager], ["viewer", messages.roles.viewer]] as const;
   return (
     <>
       <PageTitle>Settings</PageTitle>
-      <h2 className="mb-2 text-lg font-semibold">Branches</h2>
+      {manage && profile && (
+        <>
+          <h2 className="mb-2 text-lg font-semibold">Business details for invoices</h2>
+          <Card>
+            <ActionForm action={updateBusinessProfile} submitLabel="Save business details">
+              <Field label="Address (printed on invoices)" name="address" defaultValue={profile.address ?? ""} maxLength={300} />
+              <Field label="GSTIN (leave empty if not registered)" name="gstin" defaultValue={profile.gstin ?? ""} maxLength={15} autoCapitalize="characters" />
+              <Field label="Business phone" name="phone" inputMode="tel" defaultValue={profile.phone ?? ""} />
+              <Field label="UPI ID for payment requests" name="upiId" defaultValue={profile.upiId ?? ""} autoCapitalize="none" />
+            </ActionForm>
+          </Card>
+        </>
+      )}
+      <h2 className="mt-6 mb-2 text-lg font-semibold">Branches</h2>
       <List>
         {branches.map((b) => (
           <li key={b.id} className="p-3">{b.name}<span className="text-sm text-slate-600"> {[b.city, b.pincode].filter(Boolean).join(" ")}</span></li>

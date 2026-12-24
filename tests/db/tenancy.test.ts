@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import pg from "pg";
+import { lineTax, totals } from "@/features/billing/money";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const adminUrl = process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:5432/postgres";
@@ -297,5 +298,158 @@ describe("integrity", () => {
     await expect(as(a.owner, "delete from audit_logs")).rejects.toThrow(/permission denied/);
     await as(a.owner, "insert into consent_events (business_id, customer_id, channel, purpose, granted, source) values ($1,$2,'whatsapp','service',true,'counter form')", [a.id, customerA]);
     await expect(as(a.owner, "update consent_events set granted = false")).rejects.toThrow(/permission denied/);
+  });
+});
+
+async function completedJob(business: typeof a, customer: string) {
+  const job = await addJob(business.owner, business.id, customer);
+  await as(business.owner, "select public.schedule_job($1,$2,now() + interval '1 hour')", [job.id, business.owner]);
+  for (const status of ["en_route", "arrived", "in_progress", "completed"]) {
+    await as(business.owner, "select public.set_job_status($1,$2::job_status)", [job.id, status]);
+  }
+  return job.id;
+}
+
+const jobStatus = async (id: string) => (await db.query("select status from service_requests where id = $1", [id])).rows[0].status as string;
+
+describe("estimates", () => {
+  const newEstimate = async (user: string, jobId: string, businessId = a.id) =>
+    (await as<{ id: string }>(user, "insert into estimates (business_id, job_id) values ($1,$2) returning id", [businessId, jobId])).rows[0]!.id;
+  const addLine = (user: string, estimateId: string, route: string, price = 50000, businessId = a.id) =>
+    as(user, "insert into estimate_lines (business_id, estimate_id, route, kind, description, quantity, unit_price_paise, gst_rate_percent) values ($1,$2,$3::repair_route,'part','Compressor',1,$4,18)", [businessId, estimateId, route, price]);
+  const decide = (user: string, id: string, decision: string, route: string | null, note: string | null, ack: boolean) =>
+    as(user, "select public.decide_estimate($1,$2,$3::repair_route,$4,$5)", [id, decision, route, note, ack]);
+
+  it("is only for open jobs, by owners and managers", async () => {
+    const open = await addJob(a.owner, a.id, customerA);
+    await expect(newEstimate(viewer, open.id)).rejects.toThrow(/row-level security|permission denied/);
+    await expect(newEstimate(technician, open.id)).rejects.toThrow(/row-level security|permission denied/);
+    await expect(newEstimate(b.owner, open.id, a.id)).rejects.toThrow(/row-level security/);
+    await expect(newEstimate(a.owner, await completedJob(a, customerA))).rejects.toThrow(/open jobs/);
+    await expect(newEstimate(manager, open.id)).resolves.toBeTruthy();
+  });
+
+  it("follows draft, offered, decided, with the disclosure recorded", async () => {
+    const job = await addJob(a.owner, a.id, customerA);
+    const id = await newEstimate(a.owner, job.id);
+    await expect(as(a.owner, "select public.offer_estimate($1)", [id])).rejects.toThrow(/at least one line/);
+    await addLine(a.owner, id, "authorised");
+    await addLine(a.owner, id, "independent", 30000);
+    await as(a.owner, "select public.offer_estimate($1)", [id]);
+    await expect(addLine(a.owner, id, "independent")).rejects.toThrow(/cannot be changed/);
+    await expect(decide(a.owner, id, "accepted", "independent", "Agreed on call", false)).rejects.toThrow(/warranty disclosure/);
+    await expect(decide(a.owner, id, "accepted", "independent", "", true)).rejects.toThrow(/how the customer agreed/);
+    await expect(decide(viewer, id, "accepted", "independent", "ok ok", true)).rejects.toThrow(/Estimate not found/);
+    await decide(a.owner, id, "accepted", "independent", "Agreed on WhatsApp call", true);
+    const row = (await as(a.owner, "select status, chosen_route, disclosure_acknowledged from estimates where id = $1", [id])).rows[0];
+    expect(row).toEqual({ status: "accepted", chosen_route: "independent", disclosure_acknowledged: true });
+    await expect(decide(a.owner, id, "declined", null, null, false)).rejects.toThrow(/Only an offered/);
+  });
+
+  it("hides estimates from technicians and other businesses", async () => {
+    expect(await count(technician, "estimates", a.id)).toBe(0);
+    expect(await count(b.owner, "estimates", a.id)).toBe(0);
+  });
+});
+
+describe("invoices and payments", () => {
+  let gstBusiness: Awaited<ReturnType<typeof newBusiness>>;
+  let gstCustomer: string;
+  const upd = (user: string, sql: string, params: unknown[]) => as(user, sql, params);
+  const call = (user: string, sql: string, params: unknown[] = []) => as<{ r: string }>(user, `select ${sql} as r`, params);
+  const addInvoiceLine = (user: string, businessId: string, invoiceId: string, qty: number, price: number, rate: number) =>
+    as(user, "insert into invoice_lines (business_id, invoice_id, description, quantity, unit_price_paise, gst_rate_percent) values ($1,$2,'Service',$3,$4,$5)", [businessId, invoiceId, qty, price, rate]);
+
+  beforeAll(async () => {
+    gstBusiness = await newBusiness("Gst Repairs");
+    await upd(gstBusiness.owner, "update businesses set gstin = '27AAPFU0939F1ZV', address = '1 Main Road, Pune', upi_id = 'shop@okbank' where id = $1", [gstBusiness.id]);
+    gstCustomer = await addCustomer(gstBusiness.owner, gstBusiness.id, "Gst customer");
+  });
+
+  it("creates a draft only from a completed job, copying the accepted option", async () => {
+    const open = await addJob(gstBusiness.owner, gstBusiness.id, gstCustomer);
+    await expect(call(gstBusiness.owner, "public.create_invoice_from_job($1)", [open.id])).rejects.toThrow(/completed job/);
+    const jobId = await completedJob(gstBusiness, gstCustomer);
+    await expect(call(b.owner, "public.create_invoice_from_job($1)", [jobId])).rejects.toThrow(/Job not found/);
+    const id = (await call(gstBusiness.owner, "public.create_invoice_from_job($1)", [jobId])).rows[0]!.r;
+    await expect(call(gstBusiness.owner, "public.create_invoice_from_job($1)", [jobId])).rejects.toThrow(/already has an invoice/);
+    expect((await as(gstBusiness.owner, "select status, customer_name from invoices where id = $1", [id])).rows[0]).toEqual({ status: "draft", customer_name: "Gst customer" });
+  });
+
+  it("issues with consecutive numbers, exact totals, and then freezes", async () => {
+    const make = async () => {
+      const jobId = await completedJob(gstBusiness, gstCustomer);
+      return { jobId, id: (await call(gstBusiness.owner, "public.create_invoice_from_job($1)", [jobId])).rows[0]!.r };
+    };
+    const one = await make();
+    await expect(call(gstBusiness.owner, "public.issue_invoice($1)", [one.id])).rejects.toThrow(/at least one line/);
+    const lines = [{ quantity: 3, unitPricePaise: 33333, gstRatePercent: 18 }, { quantity: 1, unitPricePaise: 1999, gstRatePercent: 5 }, { quantity: 7, unitPricePaise: 101, gstRatePercent: 40 }];
+    for (const l of lines) await addInvoiceLine(gstBusiness.owner, gstBusiness.id, one.id, l.quantity, l.unitPricePaise, l.gstRatePercent);
+    const sqlTax = (await as(gstBusiness.owner, "select tax_paise::int as t from invoice_lines where invoice_id = $1 order by quantity", [one.id])).rows.map((r) => r.t as number);
+    expect(sqlTax.sort()).toEqual(lines.map(lineTax).sort());
+    const number = (await call(gstBusiness.owner, "public.issue_invoice($1)", [one.id])).rows[0]!.r;
+    expect(number).toMatch(/^INV\/\d{4}\/00001$/);
+    expect(number.length).toBeLessThanOrEqual(16);
+    const row = (await as(gstBusiness.owner, "select subtotal_paise::int s, tax_paise::int t, total_paise::int g from invoices where id = $1", [one.id])).rows[0];
+    const expected = totals(lines);
+    expect(row).toEqual({ s: expected.subtotal, t: expected.tax, g: expected.total });
+    expect(await jobStatus(one.jobId)).toBe("invoiced");
+    await expect(addInvoiceLine(gstBusiness.owner, gstBusiness.id, one.id, 1, 100, 18)).rejects.toThrow(/cannot be changed/);
+    await expect(as(gstBusiness.owner, "delete from invoices where id = $1", [one.id])).resolves.toMatchObject({ rowCount: 0 });
+    const two = await make();
+    await addInvoiceLine(gstBusiness.owner, gstBusiness.id, two.id, 1, 100, 0);
+    expect((await call(gstBusiness.owner, "public.issue_invoice($1)", [two.id])).rows[0]!.r).toMatch(/00002$/);
+  });
+
+  it("will not issue without an address, or charge GST without a GSTIN", async () => {
+    const jobId = await completedJob(a, customerA);
+    const id = (await call(a.owner, "public.create_invoice_from_job($1)", [jobId])).rows[0]!.r;
+    await addInvoiceLine(a.owner, a.id, id, 1, 1000, 18);
+    await expect(call(a.owner, "public.issue_invoice($1)", [id])).rejects.toThrow(/business address/);
+    await upd(a.owner, "update businesses set address = '2 Lane' where id = $1", [a.id]);
+    await expect(call(a.owner, "public.issue_invoice($1)", [id])).rejects.toThrow(/without a GSTIN/);
+  });
+
+  it("records part payments, blocks overpayment, and settles the job", async () => {
+    const jobId = await completedJob(gstBusiness, gstCustomer);
+    const id = (await call(gstBusiness.owner, "public.create_invoice_from_job($1)", [jobId])).rows[0]!.r;
+    await addInvoiceLine(gstBusiness.owner, gstBusiness.id, id, 1, 10000, 18);
+    await call(gstBusiness.owner, "public.issue_invoice($1)", [id]);
+    const pay = (user: string, amount: number) => call(user, "public.record_payment($1,$2,'upi','UTR123')", [id, amount]);
+    await expect(pay(technician, 100)).rejects.toThrow(/Invoice not found/);
+    await expect(pay(gstBusiness.owner, 0)).rejects.toThrow(/above zero/);
+    await expect(pay(gstBusiness.owner, 11801)).rejects.toThrow(/more than the balance/);
+    const first = (await pay(gstBusiness.owner, 5000)).rows[0]!.r;
+    expect(await jobStatus(jobId)).toBe("invoiced");
+    await pay(gstBusiness.owner, 6800);
+    expect(await jobStatus(jobId)).toBe("paid");
+    await expect(pay(gstBusiness.owner, 1)).rejects.toThrow(/more than the balance/);
+    await expect(call(gstBusiness.owner, "public.void_invoice($1,'mistake')", [id])).rejects.toThrow(/Reverse the payments/);
+    await expect(call(manager, "public.reverse_payment($1,'wrong amount')", [first])).rejects.toThrow(/Payment not found/);
+    await call(gstBusiness.owner, "public.reverse_payment($1,'wrong amount')", [first]);
+    expect(await jobStatus(jobId)).toBe("invoiced");
+    await expect(as(gstBusiness.owner, "update payments set amount_paise = 1")).rejects.toThrow(/permission denied/);
+  });
+
+  it("lets only the owner cancel an unpaid invoice, which reopens billing", async () => {
+    const jobId = await completedJob(gstBusiness, gstCustomer);
+    const id = (await call(gstBusiness.owner, "public.create_invoice_from_job($1)", [jobId])).rows[0]!.r;
+    await addInvoiceLine(gstBusiness.owner, gstBusiness.id, id, 1, 5000, 18);
+    await call(gstBusiness.owner, "public.issue_invoice($1)", [id]);
+    await expect(call(b.owner, "public.void_invoice($1,'nope nope')", [id])).rejects.toThrow(/Invoice not found/);
+    await call(gstBusiness.owner, "public.void_invoice($1,'Wrong customer')", [id]);
+    expect(await jobStatus(jobId)).toBe("completed");
+    await expect(call(gstBusiness.owner, "public.create_invoice_from_job($1)", [jobId])).resolves.toBeTruthy();
+  });
+
+  it("settles a zero-value invoice immediately and keeps money private from technicians", async () => {
+    const jobId = await completedJob(gstBusiness, gstCustomer);
+    const id = (await call(gstBusiness.owner, "public.create_invoice_from_job($1)", [jobId])).rows[0]!.r;
+    await addInvoiceLine(gstBusiness.owner, gstBusiness.id, id, 1, 0, 0);
+    await call(gstBusiness.owner, "public.issue_invoice($1)", [id]);
+    expect(await jobStatus(jobId)).toBe("paid");
+    await expect(call(gstBusiness.owner, "public.set_job_status($1,'completed')", [jobId])).rejects.toThrow(/recorded on the invoice/);
+    expect(await count(technician, "invoices", a.id)).toBe(0);
+    expect(await count(b.owner, "payments", gstBusiness.id)).toBe(0);
   });
 });

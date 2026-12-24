@@ -77,7 +77,7 @@ erDiagram
 
 - **Warranty is never a promise.** The date check returns only `within_period`, `expired` or `unknown`. A free repair depends on recorded approval.
 - **Job states:** requested → scheduled → en route → arrived → in progress → completed → invoiced → paid, with cancel before completion. The database rejects other moves.
-- **Who moves a job:** managers and owners schedule, reassign, cancel and move any valid step; a technician can only progress a job assigned to them (en route, arrived, in progress, completed). Both go through two database functions, `schedule_job` and `set_job_status`, so these rules do not depend on the app. Invoiced and paid are set only by billing (milestone 4).
+- **Who moves a job:** managers and owners schedule, reassign, cancel and move any valid step; a technician can only progress a job assigned to them (en route, arrived, in progress, completed). Both go through two database functions, `schedule_job` and `set_job_status`, so these rules do not depend on the app. Invoiced and paid are set only by billing.
 - **Assignees** must be active technicians, managers or owners of the same business. If a technician's access is removed, their open jobs need reassigning by hand.
 - **History:** every status change is stored with time and optional note in `job_events`, visible to whoever can see the job.
 - **Money** is integer paise. **Dates** are shown as DD/MM/YYYY and business days use `Asia/Kolkata`.
@@ -90,3 +90,12 @@ erDiagram
 - Shared strings live in `src/lib/i18n/en-IN.ts`; screen text moves there before Hindi is added.
 - The app is installable (web manifest). Offline caching for technicians is milestone 3.
 - Production needs separate staging and production projects, backups with a tested restore, and error monitoring (milestone 7).
+
+## Billing (milestone 4)
+
+- **Tables:** `estimates` and `estimate_lines` (one open estimate per job, two routes), `invoices`, `invoice_lines`, `invoice_counters`, `payments`. Technicians cannot read any of them.
+- **Money:** integer paise. Line tax is `(quantity x price x rate + 50) / 100` in a generated column, so the database and the app round the same way (tested on both sides). Allowed GST rates are 0, 5, 18 and 40.
+- **Invoice rules in the database:** an invoice copies its lines from the accepted estimate option, snapshots customer and business details, and cannot be edited after issue. Numbers are consecutive per financial year (`INV/2627/00001`, 14 characters). A business without a GSTIN is always charged 0% GST. Cancelling keeps the number and never reuses it.
+- **Payments:** recorded by staff through `record_payment`, which refuses overpayment. When the balance reaches zero the job becomes paid. Reversal and invoice cancellation are owner-only.
+- **Estimate decision:** `decide_estimate` refuses an acceptance without a route, a note of how the customer agreed, and an acknowledgement that the warranty note was explained. A warranty status never promises a free repair.
+- **Not built:** PDF, payment gateway, e-invoicing, inter-state (IGST) supply.

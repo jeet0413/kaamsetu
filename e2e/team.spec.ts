@@ -153,6 +153,78 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await expect(owner.getByRole("listitem").filter({ hasText: "Arrived" })).toHaveCount(1);
   });
 
+  await test.step("estimate, invoice and payments", async () => {
+    await owner.goto("/settings");
+    await owner.getByLabel("Address (printed on invoices)").fill("12 Market Road, Adelaide Demo Lane");
+    await owner.getByLabel("UPI ID for payment requests").fill("demoshop@bank");
+    await owner.getByRole("button", { name: "Save business details" }).click();
+    await expect(owner.getByText("Saved.").first()).toBeVisible();
+
+    const url = await createJob(owner, "Billing job");
+    await owner.getByLabel("Assign to").selectOption({ label: "Technician person" });
+    await owner.getByLabel("Date and time").fill("2027-03-02T10:30");
+    await owner.getByRole("button", { name: "Schedule job" }).click();
+    await expect(owner.getByText("Status: Scheduled")).toBeVisible();
+
+    await owner.getByRole("button", { name: "Start a repair estimate" }).click();
+    await expect(owner.getByRole("heading", { level: 1 })).toHaveText("Repair estimate");
+    await expect(owner.getByText(/Warranty cover is not guaranteed/)).toBeVisible();
+    for (const [route, price] of [["Manufacturer-authorised repair", "500"], ["Independent repair", "800"]] as const) {
+      const section = owner.getByRole("region", { name: route });
+      await section.getByText("Add a line to this option").click();
+      await section.getByLabel("Description").fill("Gas refill");
+      await section.getByLabel("Price each (₹)").fill(price);
+      await section.getByRole("button", { name: "Add line" }).click();
+      await expect(section.getByText("Gas refill")).toBeVisible();
+    }
+    await owner.getByRole("button", { name: "Mark as offered" }).click();
+    await expect(owner.getByText("Status: Offered to customer")).toBeVisible();
+
+    await owner.getByLabel("Option chosen (if accepted)").selectOption("independent");
+    await owner.getByRole("button", { name: "Save decision" }).click();
+    await expect(owner.getByRole("alert")).toBeVisible();
+    await owner.getByLabel("How did the customer agree?").fill("Told me in person");
+    await owner.getByLabel(/I explained the warranty note/).check();
+    await owner.getByRole("button", { name: "Save decision" }).click();
+    await expect(owner.getByText("Status: Accepted")).toBeVisible();
+    await expect(owner.getByText("Customer chose: Independent repair")).toBeVisible();
+
+    await technician.goto(url);
+    await expect(technician.getByText("Estimate and invoice")).toHaveCount(0);
+    await technician.goto("/invoices");
+    await expect(technician.getByRole("heading", { name: "Invoices and payments" })).toHaveCount(0);
+    for (const button of ["Start travelling", "I have arrived", "Start work", "Mark work completed"]) {
+      await technician.getByRole("button", { name: button }).click();
+      await technician.waitForLoadState("networkidle");
+    }
+
+    await owner.goto(url);
+    await owner.getByRole("button", { name: "Create invoice" }).click();
+    await expect(owner.getByRole("heading", { level: 1 })).toHaveText("Draft invoice");
+    await expect(owner.getByText("Gas refill")).toBeVisible();
+    await owner.getByRole("button", { name: "Issue invoice" }).click();
+    await owner.getByLabel(/I have checked the lines/).check();
+    await owner.getByRole("button", { name: "Issue invoice" }).click();
+    await expect(owner.getByText(/^Issued as INV\//)).toBeVisible();
+    await owner.reload();
+    await expect(owner.getByText("Balance due")).toBeVisible();
+    await expect(owner.getByRole("img", { name: "UPI payment QR code" })).toBeVisible();
+
+    await owner.getByLabel("Amount received (₹)").fill("2000");
+    await owner.getByRole("button", { name: "Record payment" }).click();
+    await expect(owner.getByRole("alert")).toContainText("more than the balance");
+    await owner.getByLabel("Amount received (₹)").fill("300");
+    await owner.getByRole("button", { name: "Record payment" }).click();
+    await expect(owner.getByText("Payment recorded.")).toBeVisible();
+    await owner.getByLabel("Amount received (₹)").fill("500");
+    await owner.getByRole("button", { name: "Record payment" }).click();
+    await expect(owner.getByText("Payment recorded.")).toBeVisible();
+    await owner.reload();
+    await expect(owner.getByText("Balance due")).toContainText("0.00");
+    await owner.goto(url);
+    await expect(owner.getByText("Status: Paid")).toBeVisible();
+  });
+
   await test.step("removing access takes effect", async () => {
     await owner.goto("/settings");
     await owner.getByText("Change Viewer person").click();

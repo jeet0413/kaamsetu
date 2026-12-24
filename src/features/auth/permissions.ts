@@ -6,3 +6,5 @@ export const canManageTeam = (role: Role) => role === "owner";
 export const canSeeInvoices = (role: Role) => role !== "technician";
 export const canEditProducts = canEditCustomers;
 export const canManageJobs = canEditCustomers;
+export const canBill = canEditCustomers;
+export const canReversePayments = canManageTeam;

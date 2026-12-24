@@ -24,11 +24,15 @@ On 22/12/2026 the product owner chose product registration before repair jobs. M
 
 Repair jobs: intake from a customer and appliance, warranty check on the job, scheduling and assignment, technician phone view, status history.
 
-## Next: milestone 4, estimates, invoices and payments
+## Done in milestone 4
 
-1. Repair estimate with the manufacturer-authorised and independent options, the warranty-risk disclosure and the customer's recorded choice.
-2. Invoice with GST lines, rounding tests and PDF.
-3. UPI payment request, cash and part payments; "awaiting confirmation" until verified.
-4. Move jobs to invoiced and paid from the invoice.
+1. Repair estimate with the manufacturer-authorised and independent options, fixed warranty-risk disclosures, and the customer's decision recorded by staff (how they agreed, and that the note was explained).
+2. Invoice copied from the accepted option, with per-line GST rounded half up, CGST and SGST shown in halves, a number in the form `INV/2627/00001`, and a locked record once issued. No PDF yet: use the browser's print or save-as-PDF.
+3. UPI payment request (link and QR, needs the business UPI ID), cash, card, bank transfer and part payments. Payments are recorded by staff and are not checked with a bank.
+4. Jobs move to invoiced and paid from the invoice. Only owners reverse payments or cancel invoices.
+
+## Next: milestone 5
+
+Customer-facing views and reminders. See the milestone table above.
 
 Still open from earlier milestones: private invoice and warranty card upload, component warranties, job photos and signatures, offline technician updates.

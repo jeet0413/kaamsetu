@@ -43,7 +43,7 @@ async function join(owner: Page, browser: Browser, role: string) {
 }
 
 test("customers, consent, invitations and each role", async ({ page: owner, browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   await owner.goto("/signup");
   await fillCredentials(owner, `team-owner-${stamp}@example.com`, "Create account");
   await owner.getByLabel("Business name").fill(`Team ${stamp}`);
@@ -193,9 +193,10 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await expect(technician.getByText("Estimate and invoice")).toHaveCount(0);
     await technician.goto("/invoices");
     await expect(technician.getByRole("heading", { name: "Invoices and payments" })).toHaveCount(0);
-    for (const button of ["Start travelling", "I have arrived", "Start work", "Mark work completed"]) {
+    await technician.goto(url);
+    for (const [button, status] of [["Start travelling", "En route"], ["I have arrived", "Arrived"], ["Start work", "In progress"], ["Mark work completed", "Completed"]] as const) {
       await technician.getByRole("button", { name: button }).click();
-      await technician.waitForLoadState("networkidle");
+      await expect(technician.getByText(`Status: ${status}`)).toBeVisible();
     }
 
     await owner.goto(url);

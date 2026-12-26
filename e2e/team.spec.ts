@@ -207,7 +207,8 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await owner.getByLabel(/I have checked the lines/).check();
     await owner.getByRole("button", { name: "Issue invoice" }).click();
     await expect(owner.getByRole("heading", { level: 1 })).toHaveText(/^INV\/\d{4}\/\d{5}$/);
-    await expect(owner.getByText("Balance due")).toBeVisible();
+    const balance = owner.getByText("Balance due", { exact: true }).locator("..");
+    await expect(balance).toContainText(/₹800\.00/);
     await expect(owner.getByRole("img", { name: "UPI payment QR code" })).toBeVisible();
 
     await owner.getByLabel("Amount received (₹)").fill("2000");
@@ -215,10 +216,10 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await expect(owner.getByRole("main").getByRole("alert")).toContainText("more than the balance");
     await owner.getByLabel("Amount received (₹)").fill("300");
     await owner.getByRole("button", { name: "Record payment" }).click();
-    await expect(owner.getByText("Balance due")).toContainText(/₹500\.00/);
+    await expect(balance).toContainText(/₹500\.00/);
     await owner.getByLabel("Amount received (₹)").fill("500");
     await owner.getByRole("button", { name: "Record payment" }).click();
-    await expect(owner.getByText("Balance due")).toContainText(/₹0\.00/);
+    await expect(balance).toContainText(/₹0\.00/);
     await owner.goto(url);
     await expect(owner.getByText("Status: Paid")).toBeVisible();
   });

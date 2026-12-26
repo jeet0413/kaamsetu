@@ -231,7 +231,7 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await owner.getByLabel("What is the fault? (optional)").fill("Compressor not starting");
     await owner.getByRole("button", { name: "Save claim" }).click();
     await expect(owner.getByRole("heading", { level: 1 })).toHaveText("Manufacturer claim");
-    await expect(owner.getByText("Draft, not sent yet")).toBeVisible();
+    await expect(owner.getByText("Draft, not sent yet").first()).toBeVisible();
 
     await owner.getByLabel("What happened?").selectOption("submitted");
     await owner.getByRole("button", { name: "Save update" }).click();

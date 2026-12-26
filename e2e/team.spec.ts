@@ -206,8 +206,7 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await owner.getByRole("button", { name: "Issue invoice" }).click();
     await owner.getByLabel(/I have checked the lines/).check();
     await owner.getByRole("button", { name: "Issue invoice" }).click();
-    await expect(owner.getByText(/^Issued as INV\//)).toBeVisible();
-    await owner.reload();
+    await expect(owner.getByRole("heading", { level: 1 })).toHaveText(/^INV\/\d{4}\/\d{5}$/);
     await expect(owner.getByText("Balance due")).toBeVisible();
     await expect(owner.getByRole("img", { name: "UPI payment QR code" })).toBeVisible();
 

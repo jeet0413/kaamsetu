@@ -5,8 +5,8 @@ Each milestone is one or a few pull requests, and is done only when its checks p
 | # | Milestone | Delivers (PRD) | Independently testable by |
 |---|---|---|---|
 | 0 | Foundation | Shell, auth, tenancy, roles, audit, demo mode, CI (FR-01–03, 21) | Isolation tests; sign-up to dashboard E2E |
-| **1** | **Customers, consent and team** | Add, edit, search customers; consent capture; staff invitations; role-aware screens (FR-02, 04) | Owner invites a technician; duplicate phone warning; consent history; cross-tenant E2E |
-| 2 | Products and WarrantyCare | Catalogue, sale registration, invoice upload, component warranties, duplicate-serial handling, eligibility (FR-05–09) | Expiry edge cases; private file access tests |
+| 1 | Customers, consent and team | Add, edit, search customers; consent capture; staff invitations; role-aware screens (FR-02, 04) | Owner invites a technician; duplicate phone warning; consent history; cross-tenant E2E |
+| **2** | **Products and WarrantyCare** | Catalogue, sale registration, invoice upload, component warranties, duplicate-serial handling, eligibility (FR-05–09) | Expiry edge cases; private file access tests |
 | 3 | Jobs and technicians | Intake, scheduling, technician view, photos, signature, offline status queue (FR-12–15) | Full job flow on a phone viewport, including reconnect |
 | 4 | Estimates, invoices and payments | Repair routes with disclosures and recorded customer choice, GST invoice, PDF, UPI link, cash and part payments, gateway test mode (FR-11, 16, 17, 25) | Tax and rounding tests; signed, repeated webhook tests |
 | 5 | Claims, AMC and reminders | Claim tracking, AMC contracts, scheduled owner alerts (FR-10, 19, 20) | Time-travel tests; no duplicate reminders |
@@ -16,10 +16,23 @@ Each milestone is one or a few pull requests, and is done only when its checks p
 
 Start the WhatsApp business verification and template approval during milestone 2: approval time is outside our control.
 
-## Next: milestone 1
+## Order change
 
-1. `invitations` table and accept flow; remove direct membership insert.
-2. Customer create, edit and search with Indian mobile normalisation.
-3. Consent capture with source, and withdrawal.
-4. Technician and viewer interfaces that hide actions they cannot perform.
-5. Browser tests for each role.
+On 22/12/2026 the product owner chose product registration before repair jobs. Milestone 2 below is therefore built first; milestone 3 (jobs) follows.
+
+## Done in milestone 3
+
+Repair jobs: intake from a customer and appliance, warranty check on the job, scheduling and assignment, technician phone view, status history.
+
+## Done in milestone 4
+
+1. Repair estimate with the manufacturer-authorised and independent options, fixed warranty-risk disclosures, and the customer's decision recorded by staff (how they agreed, and that the note was explained).
+2. Invoice copied from the accepted option, with per-line GST rounded half up, CGST and SGST shown in halves, a number in the form `INV/2627/00001`, and a locked record once issued. No PDF yet: use the browser's print or save-as-PDF.
+3. UPI payment request (link and QR, needs the business UPI ID), cash, card, bank transfer and part payments. Payments are recorded by staff and are not checked with a bank.
+4. Jobs move to invoiced and paid from the invoice. Only owners reverse payments or cancel invoices.
+
+## Next: milestone 5
+
+Customer-facing views and reminders. See the milestone table above.
+
+Still open from earlier milestones: private invoice and warranty card upload, component warranties, job photos and signatures, offline technician updates.

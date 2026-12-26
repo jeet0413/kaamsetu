@@ -12,7 +12,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <p className="text-xs text-slate-600">{context.userName} · {messages.roles[context.role]}</p>
       </div>
       <div className="flex flex-1">
-        <Nav />
+        <Nav role={context.role} />
         <main className="mx-auto w-full max-w-3xl px-4 pt-4 pb-24 md:pb-8">{children}</main>
       </div>
     </div>

@@ -2,19 +2,23 @@
 
 WhatsApp-first business operations and warranty management for Indian service businesses, starting with AC, RO and appliance repair.
 
-**Status: foundation (milestone 0). Not ready for real customer data.**
+**Status: milestone 4 (estimates, invoices and payments). Not ready for real customer data.**
 
 ## What works today
 
 - Email and password sign-up and sign-in (needs a Supabase project)
 - Business onboarding with first branch; owners can add branches
+- Add, edit and search customers; record and withdraw message consent
+- Invite staff with a private link; change roles or remove access
+- Register appliances (sold by you or only repaired), with warranty terms, duplicate-serial protection and a warranty date check
+- Repair jobs: create from a customer and appliance, schedule and assign a technician, track status with history; technicians see and progress only their own jobs
 - Mobile-first shell: Home, Jobs, Customers, Products, Invoices, Settings
-- Read-only lists of jobs, customers and products, with a warranty *date* check
+- Read-only product list, with a warranty *date* check
 - Tenant isolation and owner / manager / technician / viewer roles enforced in the database
 - Audit log written by the database
 - Read-only demo mode with fictional data when no database is connected
 
-Not built yet: creating customers, products or jobs; staff invitations; invoices and payments; claims; AMC; reminders; WhatsApp. See the [roadmap](docs/implementation-roadmap.md).
+Not built yet: invoice and warranty card uploads, component warranties, job photos and signatures, offline updates; invoices and payments; claims; AMC; reminders; WhatsApp. See the [roadmap](docs/implementation-roadmap.md).
 
 ## Documents
 
@@ -31,7 +35,7 @@ No computer or terminal is needed.
 2. **Create a database.** Create a Supabase project, preferably in the Mumbai region.
 3. **Create the tables.** Ask Claude to apply `supabase/migrations/` to that project, or paste each file, in filename order, into the Supabase SQL editor.
 4. **Connect.** In Vercel → Settings → Environment Variables, add the three names from `.env.example`, then redeploy.
-5. **Set the email links.** In Supabase → Authentication → URL Configuration, set the Site URL to your app address and add `<app address>/auth/confirm` to the redirect URLs.
+5. **Set the email links.** In Supabase → Authentication → URL Configuration, set the Site URL to your app address and add `<app address>/auth/confirm` to the redirect URLs. Keep "Confirm email" switched on.
 
 ## For developers
 
@@ -47,7 +51,7 @@ GitHub Actions runs all of these, plus a sign-up test against a real local Supab
 
 ```
 src/app          routes (auth, onboarding, signed-in app)
-src/features     domain logic and server actions (auth, business, warranty)
+src/features     domain logic and server actions (auth, business, customers, team, warranty)
 src/server       tenant context and data reads
 src/lib          environment, Supabase client, formatting, strings
 src/components   shared interface pieces

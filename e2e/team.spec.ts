@@ -182,7 +182,7 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
 
     await owner.getByLabel("Option chosen (if accepted)").selectOption("independent");
     await owner.getByRole("button", { name: "Save decision" }).click();
-    await expect(owner.getByRole("alert")).toBeVisible();
+    await expect(owner.getByRole("main").getByRole("alert")).toBeVisible();
     await owner.getByLabel("How did the customer agree?").fill("Told me in person");
     await owner.getByLabel(/I explained the warranty note/).check();
     await owner.getByRole("button", { name: "Save decision" }).click();
@@ -212,15 +212,13 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
 
     await owner.getByLabel("Amount received (₹)").fill("2000");
     await owner.getByRole("button", { name: "Record payment" }).click();
-    await expect(owner.getByRole("alert")).toContainText("more than the balance");
+    await expect(owner.getByRole("main").getByRole("alert")).toContainText("more than the balance");
     await owner.getByLabel("Amount received (₹)").fill("300");
     await owner.getByRole("button", { name: "Record payment" }).click();
-    await expect(owner.getByText("Payment recorded.")).toBeVisible();
+    await expect(owner.getByText("Balance due")).toContainText(/₹500\.00/);
     await owner.getByLabel("Amount received (₹)").fill("500");
     await owner.getByRole("button", { name: "Record payment" }).click();
-    await expect(owner.getByText("Payment recorded.")).toBeVisible();
-    await owner.reload();
-    await expect(owner.getByText("Balance due")).toContainText("0.00");
+    await expect(owner.getByText("Balance due")).toContainText(/₹0\.00/);
     await owner.goto(url);
     await expect(owner.getByText("Status: Paid")).toBeVisible();
   });

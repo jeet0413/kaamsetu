@@ -48,3 +48,14 @@ External facts below were checked by web search on 21/12/2026. Several come from
 ## Open questions for the product owner
 
 1. Who is the data contact for privacy requests?
+
+## Milestone 5 decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 20 | PRD FR-19 says AMC "automatically schedules a yearly job". | Visits are planned when the contract is made, and staff create each job with one tap. This avoids surprise jobs and unassigned work. Easy to automate later. |
+| 21 | PRD FR-20 sends reminders to customers. | Milestone 5 shows owner alerts in the app only. Messages need WhatsApp or SMS approval (milestone 6) and customer consent. |
+| 22 | Reminders need a scheduler to avoid duplicates. | Alerts are computed from the data for a date, so no scheduler is needed yet. A daily job can send them in milestone 6 using the same function. |
+| 23 | Claims "attach docs/photos" (FR-10). | Deferred until private file storage exists. The claim page says so. |
+| 24 | "Approved" claim and the bill. | Approval is a manufacturer decision recorded by staff. It never changes an estimate or invoice. |
+

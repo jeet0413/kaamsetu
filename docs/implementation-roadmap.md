@@ -31,8 +31,16 @@ Repair jobs: intake from a customer and appliance, warranty check on the job, sc
 3. UPI payment request (link and QR, needs the business UPI ID), cash, card, bank transfer and part payments. Payments are recorded by staff and are not checked with a bank.
 4. Jobs move to invoiced and paid from the invoice. Only owners reverse payments or cancel invoices.
 
-## Next: milestone 5
+## Done in milestone 5
 
-Customer-facing views and reminders. See the milestone table above.
+1. Manufacturer claims (FR-10): staff record a claim for an appliance, optionally tied to a job, with the manufacturer's claim number. Allowed moves are draft to submitted or withdrawn, submitted to approved, rejected or withdrawn, and rejected back to submitted. Each move is kept in a history. Approval never changes an estimate or invoice.
+2. AMC contracts (FR-19): 1 to 3 year contracts with 1 to 4 visits a year, spaced evenly. Staff create a job from a visit when they choose (nothing is created automatically). Marking a contract paid is recorded once. Only the owner cancels. Renewal starts a new contract the day after the old one ends.
+3. Owner alerts (FR-20): unpaid invoices from the third day after issue, warranty ends and AMC ends within 30 days, and AMC visits due within 30 days. They show on the Alerts page and as a dashboard count, and can be dismissed. They are worked out from the data for a given date, so they cannot repeat and can be tested at any date.
+
+Not built: sending reminders to customers (milestone 6, needs WhatsApp or SMS), attaching documents to claims (needs private file storage), reminders for low stock (stock arrives in phase 2), and e-mail or push alerts to the owner.
+
+## Next: milestone 6
+
+WhatsApp and messaging. See the milestone table above.
 
 Still open from earlier milestones: private invoice and warranty card upload, component warranties, job photos and signatures, offline technician updates.

@@ -5,12 +5,13 @@ import { Card, Field, List, PageTitle, Select } from "@/components/ui";
 import { canBill, canManageJobs, canSeeInvoices } from "@/features/auth/permissions";
 import { createEstimate, createInvoice } from "@/features/billing/actions";
 import { changeJobStatus, scheduleJob } from "@/features/jobs/actions";
+import { CLAIM_LABEL } from "@/features/followups/validation";
 import { canCancelJob, canScheduleJob, nextStep } from "@/features/jobs/status";
 import { warrantySummary } from "@/features/warranty/summary";
 import { formatDateTime, todayInIndia } from "@/lib/format";
 import { messages } from "@/lib/i18n/en-IN";
 import { getContext } from "@/server/context";
-import { getJob, getProduct, invoiceForJob, latestEstimateForJob, listJobEvents, listTeam } from "@/server/data";
+import { getJob, getProduct, invoiceForJob, latestEstimateForJob, listClaims, listJobEvents, listTeam } from "@/server/data";
 
 export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -18,12 +19,13 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const job = await getJob(context, id);
   if (!job) notFound();
   const money = canSeeInvoices(context.role);
-  const [events, product, team, estimate, invoice] = await Promise.all([
+  const [events, product, team, estimate, invoice, claims] = await Promise.all([
     listJobEvents(context, id),
     job.productId ? getProduct(context, job.productId) : null,
     canManageJobs(context.role) ? listTeam(context) : [],
     money ? latestEstimateForJob(context, id) : null,
     money ? invoiceForJob(context, id) : null,
+    money ? listClaims(context, { jobId: id }) : [],
   ]);
   const billable = !["requested", "cancelled"].includes(job.status);
   const open = ["scheduled", "en_route", "arrived", "in_progress"].includes(job.status);
@@ -60,6 +62,12 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <p className="mt-2 font-semibold">{summary.headline}</p>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">{summary.points.map((p) => <li key={p}>{p}</li>)}</ul>
           <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{messages.warrantyDisclaimer}</p>
+          {money && (
+            <div className="mt-3 space-y-2 text-sm">
+              {claims.map((c) => <p key={c.id}><Link href={`/claims/${c.id}`} className="font-medium underline">Manufacturer claim</Link>: {CLAIM_LABEL[c.status]}</p>)}
+              {canBill(context.role) && <Link href={`/claims/new?product=${product.id}&job=${job.id}`} className="flex min-h-11 items-center justify-center rounded-lg border border-teal-700 font-semibold text-teal-800">Start a manufacturer claim</Link>}
+            </div>
+          )}
         </Card>
       ) : (
         <Card><p className="text-sm">No appliance is linked to this job, so the warranty cannot be checked.</p></Card>

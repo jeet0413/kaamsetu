@@ -2,6 +2,7 @@
 import type { JobStatus, Role } from "@/lib/i18n/en-IN";
 import { createClient } from "@/lib/supabase/server";
 import type { Context } from "./context";
+import type { ClaimStatus } from "@/features/followups/validation";
 import * as demo from "./demo-data";
 import { customerSearch, isUuid } from "@/features/customers/search";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "@/features/jobs/status";
@@ -303,4 +304,106 @@ export async function getBusinessProfile(ctx: Context): Promise<BusinessProfile>
   none(r);
   const b = r.data as { name: string; gstin: string | null; phone: string | null; address: string | null; upi_id: string | null };
   return { name: b.name, gstin: b.gstin, phone: b.phone, address: b.address, upiId: b.upi_id };
+}
+
+// Claims, AMC and reminders ------------------------------------------------
+
+export type Claim = {
+  id: string; productId: string; product: string; customer: string; jobId: string | null; jobReference: string | null;
+  reference: string | null; status: ClaimStatus; submittedOn: string | null; remarks: string | null; createdAt: string;
+};
+export type ClaimEvent = { status: ClaimStatus; note: string | null; createdAt: string };
+export type AmcVisit = { id: string; dueOn: string; jobId: string | null; jobReference: string | null };
+export type Amc = {
+  id: string; productId: string; product: string; customer: string; startDate: string; endDate: string; termMonths: number;
+  visitsPerYear: number; pricePaise: number; status: "active" | "cancelled"; cancelReason: string | null;
+  paidOn: string | null; paidPaise: number | null; paidMethod: string | null; notes: string | null;
+};
+export type Reminder = {
+  kind: "invoice_overdue" | "warranty_expiring" | "amc_expiring" | "amc_visit_due";
+  subjectId: string; periodKey: string; dueOn: string; customer: string; subject: string; amountPaise: number | null; linkId: string;
+};
+
+const claimSelect = "id, product_id, job_id, claim_reference, status, submitted_on, remarks, created_at, products(brand, model, customers(name)), service_requests(reference)";
+type ClaimRow = {
+  id: string; product_id: string; job_id: string | null; claim_reference: string | null; status: ClaimStatus; submitted_on: string | null; remarks: string | null; created_at: string;
+  products: { brand: string; model: string; customers: { name: string } | null } | null; service_requests: { reference: string } | null;
+};
+const toClaim = (r: ClaimRow): Claim => ({
+  id: r.id, productId: r.product_id, product: r.products ? `${r.products.brand} ${r.products.model}` : "", customer: r.products?.customers?.name ?? "",
+  jobId: r.job_id, jobReference: r.service_requests?.reference ?? null, reference: r.claim_reference, status: r.status,
+  submittedOn: r.submitted_on, remarks: r.remarks, createdAt: r.created_at,
+});
+
+export async function listClaims(ctx: Context, filter: { productId?: string; jobId?: string } = {}): Promise<Claim[]> {
+  if (ctx.demo) return [];
+  let request = (await createClient()).from("warranty_claims").select(claimSelect).eq("business_id", ctx.businessId);
+  if (filter.productId) request = request.eq("product_id", filter.productId);
+  if (filter.jobId) request = request.eq("job_id", filter.jobId);
+  const r = await request.order("created_at", { ascending: false }).limit(PAGE_SIZE);
+  if (r.error) throw new Error("Could not load data");
+  return (r.data as unknown as ClaimRow[]).map(toClaim);
+}
+
+export async function getClaim(ctx: Context, id: string): Promise<{ claim: Claim; events: ClaimEvent[] } | null> {
+  if (ctx.demo || !isUuid(id)) return null;
+  const db = await createClient();
+  const [c, e] = await Promise.all([
+    db.from("warranty_claims").select(claimSelect).eq("business_id", ctx.businessId).eq("id", id).maybeSingle(),
+    db.from("claim_events").select("status, note, created_at").eq("business_id", ctx.businessId).eq("claim_id", id).order("created_at").order("id"),
+  ]);
+  if (c.error || e.error) throw new Error("Could not load data");
+  if (!c.data) return null;
+  return {
+    claim: toClaim(c.data as unknown as ClaimRow),
+    events: (e.data as { status: ClaimStatus; note: string | null; created_at: string }[]).map((x) => ({ status: x.status, note: x.note, createdAt: x.created_at })),
+  };
+}
+
+const amcSelect = "id, product_id, start_date, end_date, term_months, visits_per_year, price_paise, status, cancel_reason, paid_on, paid_paise, paid_method, notes, products(brand, model, customers(name))";
+type AmcRow = {
+  id: string; product_id: string; start_date: string; end_date: string; term_months: number; visits_per_year: number; price_paise: number;
+  status: "active" | "cancelled"; cancel_reason: string | null; paid_on: string | null; paid_paise: number | null; paid_method: string | null; notes: string | null;
+  products: { brand: string; model: string; customers: { name: string } | null } | null;
+};
+const toAmc = (r: AmcRow): Amc => ({
+  id: r.id, productId: r.product_id, product: r.products ? `${r.products.brand} ${r.products.model}` : "", customer: r.products?.customers?.name ?? "",
+  startDate: r.start_date, endDate: r.end_date, termMonths: r.term_months, visitsPerYear: r.visits_per_year, pricePaise: r.price_paise,
+  status: r.status, cancelReason: r.cancel_reason, paidOn: r.paid_on, paidPaise: r.paid_paise, paidMethod: r.paid_method, notes: r.notes,
+});
+
+export async function listAmc(ctx: Context, productId?: string): Promise<Amc[]> {
+  if (ctx.demo) return [];
+  let request = (await createClient()).from("amc_contracts").select(amcSelect).eq("business_id", ctx.businessId);
+  if (productId) request = request.eq("product_id", productId);
+  const r = await request.order("end_date", { ascending: false }).limit(PAGE_SIZE);
+  if (r.error) throw new Error("Could not load data");
+  return (r.data as unknown as AmcRow[]).map(toAmc);
+}
+
+export async function getAmc(ctx: Context, id: string): Promise<{ amc: Amc; visits: AmcVisit[] } | null> {
+  if (ctx.demo || !isUuid(id)) return null;
+  const db = await createClient();
+  const [c, v] = await Promise.all([
+    db.from("amc_contracts").select(amcSelect).eq("business_id", ctx.businessId).eq("id", id).maybeSingle(),
+    db.from("amc_visits").select("id, due_on, job_id, service_requests(reference)").eq("business_id", ctx.businessId).eq("contract_id", id).order("due_on"),
+  ]);
+  if (c.error || v.error) throw new Error("Could not load data");
+  if (!c.data) return null;
+  return {
+    amc: toAmc(c.data as unknown as AmcRow),
+    visits: (v.data as unknown as { id: string; due_on: string; job_id: string | null; service_requests: { reference: string } | null }[])
+      .map((x) => ({ id: x.id, dueOn: x.due_on, jobId: x.job_id, jobReference: x.service_requests?.reference ?? null })),
+  };
+}
+
+export async function listReminders(ctx: Context): Promise<Reminder[]> {
+  if (ctx.demo) return [];
+  const r = await (await createClient()).rpc("due_reminders", { p_business_id: ctx.businessId });
+  if (r.error) throw new Error("Could not load data");
+  type Row = { kind: string; subject_id: string; period_key: string; due_on: string; customer: string; subject: string; amount_paise: string | number | null; link_id: string };
+  return ((r.data ?? []) as Row[]).map((x) => ({
+    kind: x.kind as Reminder["kind"], subjectId: x.subject_id, periodKey: x.period_key, dueOn: x.due_on, customer: x.customer, subject: x.subject,
+    amountPaise: x.amount_paise === null ? null : Number(x.amount_paise), linkId: x.link_id,
+  }));
 }

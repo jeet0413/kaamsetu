@@ -99,3 +99,12 @@ erDiagram
 - **Payments:** recorded by staff through `record_payment`, which refuses overpayment. When the balance reaches zero the job becomes paid. Reversal and invoice cancellation are owner-only.
 - **Estimate decision:** `decide_estimate` refuses an acceptance without a route, a note of how the customer agreed, and an acknowledgement that the warranty note was explained. A warranty status never promises a free repair.
 - **Not built:** PDF, payment gateway, e-invoicing, inter-state (IGST) supply.
+
+## Claims, AMC and alerts (milestone 5)
+
+- **Tables:** `warranty_claims` and `claim_events` (history), `amc_contracts` and `amc_visits`, `reminder_acks` (dismissals). Reads are for owners, managers and viewers; technicians see none of them. All writes go through database functions.
+- **Claims:** `create_claim` and `set_claim_status` enforce the allowed moves and require the manufacturer's claim number before "submitted". A job can only be linked if it is for the same appliance.
+- **AMC:** `create_amc_contract` works out the end date with the same rule as the warranty check (`private.warranty_end`, tested against the app's `warrantyEndDate`), refuses overlapping active contracts for one appliance, and creates the visits. `create_amc_visit_job`, `mark_amc_paid` and `cancel_amc` are the only other writes.
+- **Alerts:** `due_reminders(business, date)` is a read-only function that works out what is due on a date. There is no scheduler and no stored reminder, so duplicates are impossible and tests can pick any date. `dismiss_reminder` stores one row per alert and only accepts an alert that is due today.
+- **Not built:** sending anything to customers (milestone 6), claim attachments, automatic job creation.
+

@@ -2,7 +2,7 @@
 
 WhatsApp-first business operations and warranty management for Indian service businesses, starting with AC, RO and appliance repair.
 
-**Status: milestone 4 (estimates, invoices and payments). Not ready for real customer data.**
+**Status: milestone 5 (claims, AMC and alerts). Not ready for real customer data.**
 
 ## What works today
 

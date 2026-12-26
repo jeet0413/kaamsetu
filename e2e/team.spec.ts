@@ -224,6 +224,65 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await expect(owner.getByText("Status: Paid")).toBeVisible();
   });
 
+  await test.step("claims, AMC and alerts", async () => {
+    await owner.goto("/products");
+    await owner.getByRole("link", { name: /Voltas 183V/ }).click();
+    await owner.getByRole("link", { name: "Start a manufacturer claim" }).click();
+    await owner.getByLabel("What is the fault? (optional)").fill("Compressor not starting");
+    await owner.getByRole("button", { name: "Save claim" }).click();
+    await expect(owner.getByRole("heading", { level: 1 })).toHaveText("Manufacturer claim");
+    await expect(owner.getByText("Draft, not sent yet").first()).toBeVisible();
+
+    await owner.getByLabel("What happened?").selectOption("submitted");
+    await owner.getByRole("button", { name: "Save update" }).click();
+    await expect(owner.getByRole("main").getByRole("alert")).toContainText("claim number");
+    await owner.getByLabel("Manufacturer's claim number").fill("MFR-778");
+    await owner.getByRole("button", { name: "Save update" }).click();
+    await expect(owner.getByText("Submitted to the manufacturer").first()).toBeVisible();
+    await owner.getByLabel("What happened?").selectOption("approved");
+    await owner.getByRole("button", { name: "Save update" }).click();
+    await expect(owner.getByText(/does not change any estimate or invoice/)).toBeVisible();
+    await expect(owner.getByLabel("What happened?")).toHaveCount(0);
+
+    const day = (offset: number) => new Date(Date.now() + 19_800_000 + offset * 86_400_000).toISOString().slice(0, 10);
+    await owner.goto("/products");
+    await owner.getByRole("link", { name: /Voltas 183V/ }).click();
+    await owner.getByRole("link", { name: "Add an AMC" }).click();
+    await owner.getByLabel("Starts on").fill(day(-80));
+    await owner.getByLabel("Price (₹)").fill("4500");
+    await owner.getByRole("button", { name: "Create AMC" }).click();
+    await expect(owner.getByRole("heading", { level: 1 })).toHaveText("AMC contract");
+    await expect(owner.getByRole("button", { name: "Create job" })).toHaveCount(2);
+
+    await owner.goto("/reminders");
+    await expect(owner.getByText("AMC visit due: Voltas 183V")).toBeVisible();
+    await owner.getByRole("button", { name: "Dismiss" }).click();
+    await expect(owner.getByText("Nothing needs attention today.")).toBeVisible();
+    await owner.reload();
+    await expect(owner.getByText("Nothing needs attention today.")).toBeVisible();
+
+    await owner.goto("/amc");
+    await owner.getByRole("link", { name: /Voltas 183V/ }).click();
+    await owner.getByRole("button", { name: "Create job" }).first().click();
+    await expect(owner.getByRole("heading", { level: 1 })).toContainText("KS-");
+    await expect(owner.getByText("AMC maintenance visit 1 of 2")).toBeVisible();
+    await owner.goBack();
+    await owner.reload();
+    await expect(owner.getByRole("button", { name: "Create job" })).toHaveCount(1);
+
+    await owner.getByLabel("Amount received (₹)").fill("9000");
+    await owner.getByRole("button", { name: "Mark as paid" }).click();
+    await expect(owner.getByRole("main").getByRole("alert")).toContainText("not more than the AMC price");
+    await owner.getByLabel("Amount received (₹)").fill("4500");
+    await owner.getByRole("button", { name: "Mark as paid" }).click();
+    await expect(owner.getByText(/Marked paid ₹4,500\.00/)).toBeVisible();
+
+    for (const path of ["/claims", "/amc", "/reminders"]) {
+      await technician.goto(path);
+      await expect(technician.getByRole("heading", { level: 1 })).not.toHaveText(/Manufacturer claims|AMC contracts|Alerts/);
+    }
+  });
+
   await test.step("removing access takes effect", async () => {
     await owner.goto("/settings");
     await owner.getByText("Change Viewer person").click();

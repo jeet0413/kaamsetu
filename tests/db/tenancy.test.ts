@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import pg from "pg";
 import { lineTax, totals } from "@/features/billing/money";
+import { warrantyEndDate } from "@/features/warranty/eligibility";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const adminUrl = process.env.TEST_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:5432/postgres";
@@ -451,5 +452,174 @@ describe("invoices and payments", () => {
     await expect(call(gstBusiness.owner, "public.set_job_status($1,'completed')", [jobId])).rejects.toThrow(/recorded on the invoice/);
     expect(await count(technician, "invoices", a.id)).toBe(0);
     expect(await count(b.owner, "payments", gstBusiness.id)).toBe(0);
+  });
+});
+
+describe("claims, AMC and reminders", () => {
+  let rb: Awaited<ReturnType<typeof newBusiness>>;
+  let rbManager: string;
+  let rbTechnician: string;
+  let cust: string;
+  const call = (user: string, sql: string, params: unknown[] = []) => as<{ r: string }>(user, `select ${sql} as r`, params);
+  const addProduct = async (purchase: string | null, months: number | null, extended = 0, customer = cust, owner = rb) =>
+    (await as<{ id: string }>(owner.owner, "insert into products (business_id, customer_id, brand, model, purchase_date, warranty_months, extended_warranty_months) values ($1,$2,'Voltas','183V',$3,$4,$5) returning id", [owner.id, customer, purchase, months, extended])).rows[0]!.id;
+  const due = (today: string, owner = rb.owner) =>
+    as<{ kind: string; subject_id: string; period_key: string; due_on: string; amount_paise: string | null }>(owner, "select kind, subject_id, period_key, due_on::text, amount_paise from public.due_reminders($1, $2::date)", [rb.id, today]);
+  const kinds = async (today: string) => (await due(today)).rows.map((r) => r.kind);
+
+  beforeAll(async () => {
+    rb = await newBusiness("Reminder Repairs");
+    rbManager = await addMember(rb, "manager");
+    rbTechnician = await addMember(rb, "technician");
+    cust = await addCustomer(rb.owner, rb.id, "Reminder customer");
+    await as(rb.owner, "update businesses set address = '3 Road, Pune' where id = $1", [rb.id]);
+  });
+
+  it("computes the last covered day exactly as the app does", async () => {
+    for (const [date, months] of [["2025-12-21", 12], ["2026-01-31", 1], ["2024-02-29", 12], ["2026-03-31", 6], ["2026-06-01", 12], ["2026-01-01", 36], ["2027-12-30", 2]] as const) {
+      const { rows } = await db.query<{ d: string }>("select private.warranty_end($1::date, $2)::text as d", [date, months]);
+      expect(rows[0]!.d, `${date} + ${months}`).toBe(warrantyEndDate(date, months));
+    }
+  });
+
+  describe("claims", () => {
+    let product: string;
+    beforeAll(async () => { product = await addProduct("2026-06-01", 12); });
+
+    it("tracks a claim through its allowed steps and keeps the history", async () => {
+      const id = (await call(rbManager, "public.create_claim($1, null, null, 'Compressor fault')", [product])).rows[0]!.r;
+      await expect(call(rbManager, "public.set_claim_status($1,'approved')", [id])).rejects.toThrow(/cannot be changed/);
+      await expect(call(rbManager, "public.set_claim_status($1,'submitted')", [id])).rejects.toThrow(/claim number/);
+      await call(rbManager, "public.set_claim_status($1,'submitted','MFR-778','Sent by email')", [id]);
+      const row = (await as(rbManager, "select status, claim_reference, submitted_on is not null as dated from warranty_claims where id = $1", [id])).rows[0];
+      expect(row).toEqual({ status: "submitted", claim_reference: "MFR-778", dated: true });
+      await call(rbManager, "public.set_claim_status($1,'rejected',null,'Out of scope')", [id]);
+      await call(rbManager, "public.set_claim_status($1,'submitted')", [id]);
+      await call(rbManager, "public.set_claim_status($1,'approved')", [id]);
+      await expect(call(rbManager, "public.set_claim_status($1,'withdrawn')", [id])).rejects.toThrow(/cannot be changed/);
+      const history = (await as<{ status: string }>(rb.owner, "select status from claim_events where claim_id = $1 order by created_at, id", [id])).rows.map((r) => r.status);
+      expect(history).toEqual(["draft", "submitted", "rejected", "submitted", "approved"]);
+    });
+
+    it("accepts only a job for the same appliance, and only from owners and managers", async () => {
+      const other = await addProduct("2026-06-01", 12);
+      const job = (await as<{ id: string }>(rb.owner, "insert into service_requests (business_id, customer_id, product_id, complaint, reference) values ($1,$2,$3,'AC fault','x') returning id", [rb.id, cust, product])).rows[0]!.id;
+      await expect(call(rb.owner, "public.create_claim($1,$2)", [other, job])).rejects.toThrow(/not for this appliance/);
+      await call(rb.owner, "public.create_claim($1,$2)", [product, job]);
+      await expect(call(rbTechnician, "public.create_claim($1)", [product])).rejects.toThrow(/Appliance not found/);
+      await expect(call(b.owner, "public.create_claim($1)", [product])).rejects.toThrow(/Appliance not found/);
+      expect(await count(rbTechnician, "warranty_claims", rb.id)).toBe(0);
+      expect(await count(b.owner, "warranty_claims", rb.id)).toBe(0);
+      await expect(as(rb.owner, "insert into warranty_claims (business_id, product_id) values ($1,$2)", [rb.id, product])).rejects.toThrow();
+    });
+  });
+
+  describe("AMC", () => {
+    it("creates evenly spaced visits and refuses an overlapping contract", async () => {
+      const product = await addProduct("2026-01-10", 12);
+      const id = (await call(rb.owner, "public.create_amc_contract($1,'2027-01-01',12,2,300000,'Two visits')", [product])).rows[0]!.r;
+      const c = (await as(rb.owner, "select end_date::text e, status from amc_contracts where id = $1", [id])).rows[0];
+      expect(c).toEqual({ e: "2027-12-31", status: "active" });
+      const visits = (await as<{ d: string }>(rb.owner, "select due_on::text d from amc_visits where contract_id = $1 order by due_on", [id])).rows.map((r) => r.d);
+      expect(visits).toEqual(["2027-04-02", "2027-10-01"]);
+      await expect(call(rb.owner, "public.create_amc_contract($1,'2027-12-31',12,1,1000)", [product])).rejects.toThrow(/already has an active AMC/);
+      await call(rb.owner, "public.create_amc_contract($1,'2028-01-01',12,1,1000)", [product]);
+      await expect(call(rbTechnician, "public.create_amc_contract($1,'2030-01-01',12,1,1000)", [product])).rejects.toThrow(/Appliance not found/);
+      expect(await count(rbTechnician, "amc_visits", rb.id)).toBe(0);
+    });
+
+    it("turns a visit into one job, records payment once, and lets only the owner cancel", async () => {
+      const product = await addProduct("2026-01-10", 12);
+      const id = (await call(rbManager, "public.create_amc_contract($1,'2027-02-01',12,1,500000)", [product])).rows[0]!.r;
+      const visit = (await as<{ id: string }>(rbManager, "select id from amc_visits where contract_id = $1", [id])).rows[0]!.id;
+      const jobId = (await call(rbManager, "public.create_amc_visit_job($1)", [visit])).rows[0]!.r;
+      expect((await as(rb.owner, "select complaint, status from service_requests where id = $1", [jobId])).rows[0]).toEqual({ complaint: "AMC maintenance visit 1 of 1", status: "requested" });
+      await expect(call(rbManager, "public.create_amc_visit_job($1)", [visit])).rejects.toThrow(/already has a job/);
+      await expect(call(rbManager, "public.mark_amc_paid($1, 600000, 'cash')", [id])).rejects.toThrow(/not more than/);
+      await call(rbManager, "public.mark_amc_paid($1, 500000, 'upi', '2027-02-02')", [id]);
+      await expect(call(rbManager, "public.mark_amc_paid($1, 500000, 'upi')", [id])).rejects.toThrow(/already marked as paid/);
+      await expect(call(rbManager, "public.cancel_amc($1,'Customer left')", [id])).rejects.toThrow(/Only the owner/);
+      await call(rb.owner, "public.cancel_amc($1,'Customer left')", [id]);
+      await expect(call(rb.owner, "public.cancel_amc($1,'Again please')", [id])).rejects.toThrow(/already cancelled/);
+    });
+  });
+
+  describe("reminders", () => {
+    it("lists an unpaid invoice from the third day, drops it once paid, and tolerates dismissing twice", async () => {
+      const jobId = await completedJob(rb, cust);
+      const id = (await call(rb.owner, "public.create_invoice_from_job($1)", [jobId])).rows[0]!.r;
+      await as(rb.owner, "insert into invoice_lines (business_id, invoice_id, description, quantity, unit_price_paise, gst_rate_percent) values ($1,$2,'Service',1,100000,0)", [rb.id, id]);
+      await call(rb.owner, "public.issue_invoice($1)", [id]);
+      const issued = (await as<{ d: string }>(rb.owner, "select issued_on::text d from invoices where id = $1", [id])).rows[0]!.d;
+      const day = (n: number) => new Date(Date.parse(issued) + n * 86_400_000).toISOString().slice(0, 10);
+      expect(await kinds(day(2))).not.toContain("invoice_overdue");
+      const reminder = (await due(day(3))).rows.find((r) => r.kind === "invoice_overdue")!;
+      expect(reminder).toMatchObject({ subject_id: id, due_on: day(3), amount_paise: "100000" });
+      expect(reminder.period_key).toBe("overdue");
+      // Part payment lowers the balance but does not clear the reminder.
+      await call(rb.owner, "public.record_payment($1, 40000, 'cash')", [id]);
+      expect((await due(day(10))).rows.find((r) => r.kind === "invoice_overdue")!.amount_paise).toBe("60000");
+      await expect(call(rbTechnician, "public.dismiss_reminder($1,'invoice_overdue',$2,'overdue')", [rb.id, id])).rejects.toThrow(/cannot do that/);
+      // Dismissing checks the real current date, and this invoice only becomes overdue three days from now.
+      await expect(call(rb.owner, "public.dismiss_reminder($1,'invoice_overdue',$2,'overdue')", [rb.id, id])).rejects.toThrow(/no longer due/);
+    });
+
+    it("shows warranty expiry from 30 days ahead until the last covered day, once", async () => {
+      const product = await addProduct("2026-03-15", 12);
+      const ends = "2027-03-14";
+      const rows = async (today: string) => (await due(today)).rows.filter((x) => x.subject_id === product);
+      expect(await rows("2027-02-11")).toHaveLength(0);
+      const first = await rows("2027-02-12");
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatchObject({ kind: "warranty_expiring", due_on: ends, period_key: ends });
+      expect(await rows(ends)).toHaveLength(1);
+      expect(await rows("2027-03-15")).toHaveLength(0);
+    });
+
+    it("lets a manager dismiss a due reminder, once, and it stays dismissed", async () => {
+      const today = (await db.query<{ d: string }>("select (now() at time zone 'Asia/Kolkata')::date::text as d")).rows[0]!.d;
+      const product = (await as<{ id: string }>(rb.owner, "insert into products (business_id, customer_id, brand, model, purchase_date, warranty_months) values ($1,$2,'Daikin','FTL',($3::date - interval '12 months' + interval '10 days')::date,12) returning id", [rb.id, cust, today])).rows[0]!.id;
+      const open = async (user = rb.owner) => (await as<{ period_key: string }>(user, "select period_key from public.due_reminders($1) where subject_id = $2", [rb.id, product])).rows;
+      const [reminder] = await open();
+      expect(reminder).toBeDefined();
+      await expect(call(rbTechnician, "public.dismiss_reminder($1,'warranty_expiring',$2,$3)", [rb.id, product, reminder!.period_key])).rejects.toThrow(/cannot do that/);
+      await expect(call(b.owner, "public.dismiss_reminder($1,'warranty_expiring',$2,$3)", [rb.id, product, reminder!.period_key])).rejects.toThrow(/cannot do that/);
+      await expect(call(rbManager, "public.dismiss_reminder($1,'warranty_expiring',$2,'1999-01-01')", [rb.id, product])).rejects.toThrow(/no longer due/);
+      await call(rbManager, "public.dismiss_reminder($1,'warranty_expiring',$2,$3)", [rb.id, product, reminder!.period_key]);
+      expect(await open()).toHaveLength(0);
+      await expect(call(rbManager, "public.dismiss_reminder($1,'warranty_expiring',$2,$3)", [rb.id, product, reminder!.period_key])).rejects.toThrow(/no longer due/);
+      expect((await db.query("select count(*)::int c from reminder_acks where subject_id = $1", [product])).rows[0].c).toBe(1);
+    });
+
+    it("ignores unknown or incomplete warranties", async () => {
+      const unknown = await addProduct(null, null);
+      const noMonths = await addProduct("2026-03-15", null);
+      const zero = await addProduct("2026-03-15", 0);
+      const ids = (await due("2027-03-01")).rows.map((r) => r.subject_id);
+      for (const id of [unknown, noMonths, zero]) expect(ids).not.toContain(id);
+    });
+
+    it("warns about AMC expiry and visits, and stops warning once the contract is renewed", async () => {
+      const product = await addProduct("2025-01-01", 12);
+      const first = (await call(rb.owner, "public.create_amc_contract($1,'2028-01-01',12,1,200000)", [product])).rows[0]!.r;
+      expect((await due("2028-06-01")).rows.filter((r) => r.subject_id === first)).toHaveLength(0);
+      const visit = (await as<{ id: string; d: string }>(rb.owner, "select id, due_on::text d from amc_visits where contract_id = $1", [first])).rows[0]!;
+      expect(visit.d).toBe("2028-07-02");
+      expect((await due("2028-06-02")).rows.filter((r) => r.subject_id === visit.id)).toHaveLength(1);
+      expect((await due("2028-06-01")).rows.filter((r) => r.subject_id === visit.id)).toHaveLength(0);
+      await call(rb.owner, "public.create_amc_visit_job($1)", [visit.id]);
+      expect((await due("2028-07-02")).rows.filter((r) => r.subject_id === visit.id)).toHaveLength(0);
+      expect((await due("2028-12-01")).rows.filter((r) => r.kind === "amc_expiring" && r.subject_id === first)).toHaveLength(1);
+      expect((await due("2028-11-30")).rows.filter((r) => r.kind === "amc_expiring" && r.subject_id === first)).toHaveLength(0);
+      await call(rb.owner, "public.create_amc_contract($1,'2029-01-01',12,1,200000)", [product]);
+      expect((await due("2028-12-01")).rows.filter((r) => r.kind === "amc_expiring" && r.subject_id === first)).toHaveLength(0);
+    });
+
+    it("keeps each business and each role to what it may see", async () => {
+      expect((await as(rbTechnician, "select * from public.due_reminders($1, '2027-03-01')", [rb.id])).rowCount).toBe(0);
+      expect((await as(b.owner, "select * from public.due_reminders($1, '2027-03-01')", [rb.id])).rowCount).toBe(0);
+      expect((await as(null, "select 1 as x")).rowCount).toBe(1);
+      await expect(as(null, "select * from public.due_reminders($1)", [rb.id])).rejects.toThrow(/permission denied/);
+    });
   });
 });

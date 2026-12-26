@@ -2,16 +2,19 @@ import Link from "next/link";
 import { Card, Empty, List, PageTitle } from "@/components/ui";
 import { messages } from "@/lib/i18n/en-IN";
 import { getContext } from "@/server/context";
-import { dashboardCounts, listJobs } from "@/server/data";
+import { canSeeInvoices } from "@/features/auth/permissions";
+import { dashboardCounts, listJobs, listReminders } from "@/server/data";
 
 export default async function DashboardPage() {
   const context = await getContext();
-  const [counts, jobs] = await Promise.all([dashboardCounts(context), listJobs(context)]);
+  const money = canSeeInvoices(context.role);
+  const [counts, jobs, reminders] = await Promise.all([dashboardCounts(context), listJobs(context), money ? listReminders(context) : []]);
   const tiles = [
     ["Open jobs", counts.openJobs, "/jobs"],
     ["Awaiting invoice", counts.completedJobs, "/jobs"],
     ["Customers", counts.customers, "/customers"],
     ["Products", counts.products, "/products"],
+    ...(money ? ([["Alerts", reminders.length, "/reminders"]] as const) : []),
   ] as const;
   return (
     <>
@@ -26,6 +29,12 @@ export default async function DashboardPage() {
           </Link>
         ))}
       </div>
+      {money && (
+        <p className="mt-3 flex gap-4 text-sm font-semibold text-teal-800">
+          <Link href="/amc" className="min-h-11 py-2 underline">AMC contracts</Link>
+          <Link href="/claims" className="min-h-11 py-2 underline">Manufacturer claims</Link>
+        </p>
+      )}
       <h2 className="mt-6 mb-2 text-lg font-semibold">Recent jobs</h2>
       {jobs.length === 0 ? (
         <Empty>No jobs yet.</Empty>

@@ -83,7 +83,7 @@ erDiagram
 - **Money** is integer paise. **Dates** are shown as DD/MM/YYYY and business days use `Asia/Kolkata`.
 - **Consent** is an append-only history per channel and purpose.
 - **Audit** records who changed which fields, not the values.
-- **External messages** (later) go through an outbox with idempotency keys and delivery status, so nothing is reported as sent without provider confirmation.
+- **External messages** (built in milestone 6: `message_log`, consent check in `queue_message`, forward-only delivery status, signed webhook at `/api/webhooks/whatsapp`) go through an outbox with idempotency keys and delivery status, so nothing is reported as sent without provider confirmation.
 
 ## Localisation, offline, operations
 

@@ -623,3 +623,197 @@ describe("claims, AMC and reminders", () => {
     });
   });
 });
+
+describe("messaging", () => {
+  let mb: Awaited<ReturnType<typeof newBusiness>>;
+  let manager: string;
+  let tech: string;
+  let phoneSeq = 0;
+  const call = (user: string, sql: string, params: unknown[] = []) => as(user, `select * from ${sql}`, params);
+  const service = (sql: string, params: unknown[] = []) => db.query(`select * from ${sql}`, params);
+  const newCustomer = async (consents: [string, boolean][] = []) => {
+    const phone = `+9198100${String(10000 + ++phoneSeq)}`;
+    const id = (await as<{ id: string }>(mb.owner, "insert into customers (business_id, name, phone) values ($1,'Msg customer',$2) returning id", [mb.id, phone])).rows[0]!.id;
+    for (const [channel, granted] of consents) {
+      await as(mb.owner, "insert into consent_events (business_id, customer_id, channel, purpose, granted, source) values ($1,$2,$3,'service',$4,'test')", [mb.id, id, channel, granted]);
+    }
+    return { id, phone };
+  };
+  const queue = (user: string, customer: string, key: string | null = null, channel = "auto") =>
+    call(user, "public.queue_message($1,'appointment_scheduled','Hello, your visit is booked.',$2,'job',null,$3)", [customer, channel, key]).then((r) => r.rows[0] as { id: string; channel: string; status: string; skip_reason: string | null; duplicate: boolean });
+  const statusOf = async (id: string) => (await db.query("select status from message_log where id = $1", [id])).rows[0].status as string;
+
+  beforeAll(async () => {
+    mb = await newBusiness("Messaging Repairs");
+    manager = await addMember(mb, "manager");
+    tech = await addMember(mb, "technician");
+    await call(mb.owner, "public.save_messaging_settings($1,'109876543210')", [mb.id]);
+  });
+
+  describe("sending rules", () => {
+    it("chooses the channel from consent and records why a message was skipped", async () => {
+      const none = await newCustomer();
+      expect(await queue(mb.owner, none.id)).toMatchObject({ status: "skipped", skip_reason: "no_consent", channel: "whatsapp" });
+      const wa = await newCustomer([["whatsapp", true]]);
+      expect(await queue(mb.owner, wa.id)).toMatchObject({ status: "queued", channel: "whatsapp", skip_reason: null });
+      const sms = await newCustomer([["sms", true]]);
+      expect(await queue(mb.owner, sms.id)).toMatchObject({ status: "queued", channel: "sms" });
+      const both = await newCustomer([["whatsapp", true], ["sms", true]]);
+      expect((await queue(mb.owner, both.id)).channel).toBe("whatsapp");
+      expect(await queue(mb.owner, sms.id, null, "whatsapp")).toMatchObject({ status: "skipped", skip_reason: "no_consent" });
+    });
+
+    it("treats the latest consent record as the truth", async () => {
+      const c = await newCustomer([["whatsapp", true], ["whatsapp", false]]);
+      expect(await queue(mb.owner, c.id)).toMatchObject({ status: "skipped", skip_reason: "opted_out" });
+      await as(mb.owner, "insert into consent_events (business_id, customer_id, channel, purpose, granted, source) values ($1,$2,'whatsapp','service',true,'asked again')", [mb.id, c.id]);
+      expect((await queue(mb.owner, c.id)).status).toBe("queued");
+    });
+
+    it("never sends the same keyed message twice", async () => {
+      const c = await newCustomer([["whatsapp", true]]);
+      const first = await queue(mb.owner, c.id, "appointment:x");
+      const again = await queue(manager, c.id, "appointment:x");
+      expect(again).toMatchObject({ id: first.id, duplicate: true });
+      expect((await db.query("select count(*)::int n from message_log where dedupe_key = 'appointment:x'")).rows[0].n).toBe(1);
+    });
+
+    it("lets only owners and managers send, and only to their own customers", async () => {
+      const c = await newCustomer([["whatsapp", true]]);
+      await expect(queue(tech, c.id)).rejects.toThrow(/Customer not found/);
+      await expect(queue(b.owner, c.id)).rejects.toThrow(/Customer not found/);
+      expect((await queue(manager, c.id)).status).toBe("queued");
+    });
+  });
+
+  describe("delivery states", () => {
+    it("only move forward, and repeats change nothing", async () => {
+      const c = await newCustomer([["whatsapp", true]]);
+      const m = await queue(mb.owner, c.id);
+      expect((await call(mb.owner, "public.mark_message($1,'sent','wamid.A1')", [m.id])).rows[0]!.mark_message).toBe(true);
+      expect((await service("public.record_message_status('whatsapp_cloud','wamid.A1','delivered')")).rows[0]!.record_message_status).toBe(false); // the message was sent by the simulator
+      await db.query("update message_log set provider = 'whatsapp_cloud' where id = $1", [m.id]);
+      expect((await service("public.record_message_status('whatsapp_cloud','wamid.A1','delivered')")).rows[0]!.record_message_status).toBe(true);
+      expect((await service("public.record_message_status('whatsapp_cloud','wamid.A1','delivered')")).rows[0]!.record_message_status).toBe(false);
+      expect((await service("public.record_message_status('whatsapp_cloud','wamid.A1','sent')")).rows[0]!.record_message_status).toBe(false);
+      expect((await service("public.record_message_status('whatsapp_cloud','wamid.A1','failed','late')")).rows[0]!.record_message_status).toBe(false);
+      expect(await statusOf(m.id)).toBe("delivered");
+      await service("public.record_message_status('whatsapp_cloud','wamid.A1','read')");
+      expect(await statusOf(m.id)).toBe("read");
+      expect((await service("public.record_message_status('whatsapp_cloud','unknown-id','read')")).rows[0]!.record_message_status).toBe(false);
+    });
+
+    it("records a failure with its reason, and staff updates need staff access", async () => {
+      const c = await newCustomer([["whatsapp", true]]);
+      const m = await queue(mb.owner, c.id);
+      await expect(call(tech, "public.mark_message($1,'sent')", [m.id])).rejects.toThrow(/Message not found/);
+      await call(mb.owner, "public.mark_message($1,'failed',null,'Not a WhatsApp number')", [m.id]);
+      expect((await db.query("select status, error from message_log where id = $1", [m.id])).rows[0]).toEqual({ status: "failed", error: "Not a WhatsApp number" });
+    });
+
+    it("falls back to SMS once, only when SMS is allowed", async () => {
+      const both = await newCustomer([["whatsapp", true], ["sms", true]]);
+      const m = await queue(mb.owner, both.id);
+      expect((await call(mb.owner, "public.queue_sms_fallback($1)", [m.id])).rowCount).toBe(0); // not failed yet
+      await call(mb.owner, "public.mark_message($1,'failed',null,'x')", [m.id]);
+      const fb = await call(mb.owner, "public.queue_sms_fallback($1)", [m.id]);
+      expect(fb.rows[0]).toMatchObject({ channel: "sms", status: "queued", to_phone: both.phone });
+      expect((await call(mb.owner, "public.queue_sms_fallback($1)", [m.id])).rowCount).toBe(0);
+      const waOnly = await newCustomer([["whatsapp", true]]);
+      const m2 = await queue(mb.owner, waOnly.id);
+      await call(mb.owner, "public.mark_message($1,'failed',null,'x')", [m2.id]);
+      expect((await call(mb.owner, "public.queue_sms_fallback($1)", [m2.id])).rowCount).toBe(0);
+    });
+  });
+
+  describe("inbound messages", () => {
+    const ingest = (phone: string, body: string, pid: string, number = "109876543210") =>
+      service("public.ingest_whatsapp_message($1,$2,$3,$4,now())", [number, pid, phone, body]).then((r) => r.rows[0] as { business_id: string; inbound_id: string; customer_id: string | null; kind: string; duplicate: boolean; action: string | null } | undefined);
+    const consentRows = async (customer: string) => (await db.query("select count(*)::int n from consent_events where customer_id = $1", [customer])).rows[0].n as number;
+
+    it("ignores a phone number ID that belongs to no business", async () => {
+      expect(await ingest("+919810099999", "hello", "w1", "555555555")).toBeUndefined();
+    });
+
+    it("STOP withdraws every channel, once, and later messages are skipped", async () => {
+      const c = await newCustomer([["whatsapp", true], ["sms", true]]);
+      const r = await ingest(c.phone, "  Stop ", "stop-1");
+      expect(r).toMatchObject({ business_id: mb.id, customer_id: c.id, kind: "opt_out", duplicate: false, action: "opt_out_ack" });
+      const after = await consentRows(c.id);
+      expect(await queue(mb.owner, c.id)).toMatchObject({ status: "skipped", skip_reason: "opted_out" });
+      expect(await ingest(c.phone, "STOP", "stop-1")).toMatchObject({ duplicate: true, action: null });
+      expect(await consentRows(c.id)).toBe(after);
+      await ingest(c.phone, "unsubscribe", "stop-2");
+      expect(await consentRows(c.id)).toBe(after); // already withdrawn everywhere
+    });
+
+    it("SUBSCRIBE grants WhatsApp service messages only", async () => {
+      const c = await newCustomer();
+      expect(await ingest(c.phone, "SUBSCRIBE", "sub-1")).toMatchObject({ kind: "opt_in", action: "opt_in_ack" });
+      expect(await queue(mb.owner, c.id)).toMatchObject({ status: "queued", channel: "whatsapp" });
+      const marketing = (await db.query("select count(*)::int n from consent_events where customer_id = $1 and purpose = 'marketing'", [c.id])).rows[0].n;
+      expect(marketing).toBe(0);
+      expect((await db.query("select source from consent_events where customer_id = $1 order by id desc limit 1", [c.id])).rows[0].source).toBe("WhatsApp reply: SUBSCRIBE");
+    });
+
+    it("does not guess for an unknown number, and treats other text as a plain message", async () => {
+      expect(await ingest("+919810088888", "STOP", "unk-1")).toMatchObject({ customer_id: null, action: "unknown_number" });
+      const c = await newCustomer();
+      expect(await ingest(c.phone, "My AC is not cooling", "txt-1")).toMatchObject({ kind: "message", action: null, customer_id: c.id });
+      expect(await consentRows(c.id)).toBe(0);
+    });
+
+    it("keeps a simulated message from changing anyone's consent", async () => {
+      const c = await newCustomer([["whatsapp", true]]);
+      const r = await call(manager, "public.simulate_inbound($1,$2,'STOP')", [mb.id, c.phone]);
+      expect(r.rows[0]).toMatchObject({ kind: "opt_out", customer_id: c.id });
+      expect((await queue(mb.owner, c.id)).status).toBe("queued");
+      expect((await db.query("select simulated from inbound_messages where id = $1", [r.rows[0]!.inbound_id])).rows[0].simulated).toBe(true);
+      await expect(call(tech, "public.simulate_inbound($1,$2,'hi')", [mb.id, c.phone])).rejects.toThrow(/cannot do that/);
+      await expect(call(b.owner, "public.simulate_inbound($1,$2,'hi')", [mb.id, c.phone])).rejects.toThrow(/cannot do that/);
+      await expect(call(mb.owner, "public.simulate_inbound($1,'12345','hi')", [mb.id])).rejects.toThrow(/10-digit/);
+    });
+
+    it("marks a message handled once", async () => {
+      const c = await newCustomer();
+      const r = (await ingest(c.phone, "Please call me", "h-1"))!;
+      await expect(call(tech, "public.mark_inbound_handled($1)", [r.inbound_id])).rejects.toThrow(/Message not found/);
+      await call(manager, "public.mark_inbound_handled($1)", [r.inbound_id]);
+      const first = (await db.query("select handled_at from inbound_messages where id = $1", [r.inbound_id])).rows[0].handled_at;
+      await call(manager, "public.mark_inbound_handled($1)", [r.inbound_id]);
+      expect((await db.query("select handled_at from inbound_messages where id = $1", [r.inbound_id])).rows[0].handled_at).toEqual(first);
+    });
+
+    it("records one automatic reply per inbound message", async () => {
+      const c = await newCustomer();
+      const r = (await ingest(c.phone, "SUBSCRIBE", "rep-1"))!;
+      const args = [mb.id, c.id, c.phone, "reply_opt_in_ack", "You are subscribed.", r.inbound_id];
+      const id = (await service("public.record_auto_reply($1,$2,$3,$4,$5,$6)", args)).rows[0]!.record_auto_reply as string | null;
+      expect(id).toBeTruthy();
+      expect((await service("public.record_auto_reply($1,$2,$3,$4,$5,$6)", args)).rows[0]!.record_auto_reply).toBeNull();
+      expect((await service("public.finish_auto_reply($1,'sent','wamid.R1')", [id])).rows[0]!.finish_auto_reply).toBe(true);
+    });
+  });
+
+  describe("access", () => {
+    it("settings: only the owner links a number, and a number links to one business", async () => {
+      await expect(call(manager, "public.save_messaging_settings($1,'111111111')", [mb.id])).rejects.toThrow(/Only the owner/);
+      await expect(call(mb.owner, "public.save_messaging_settings($1,'12ab')", [mb.id])).rejects.toThrow(/5 to 20 digits/);
+      await expect(call(b.owner, "public.save_messaging_settings($1,'109876543210')", [b.id])).rejects.toThrow(/already linked/);
+      await call(b.owner, "public.save_messaging_settings($1,'222222222')", [b.id]);
+      await call(b.owner, "public.save_messaging_settings($1,'')", [b.id]);
+      expect((await db.query("select whatsapp_phone_number_id p from messaging_settings where business_id = $1", [b.id])).rows[0].p).toBeNull();
+    });
+
+    it("hides messages from technicians and other businesses, and keeps webhook functions private", async () => {
+      expect(await count(tech, "message_log", mb.id)).toBe(0);
+      expect(await count(tech, "inbound_messages", mb.id)).toBe(0);
+      expect(await count(b.owner, "message_log", mb.id)).toBe(0);
+      expect(await count(b.owner, "inbound_messages", mb.id)).toBe(0);
+      expect(await count(mb.owner, "message_log", mb.id)).toBeGreaterThan(0);
+      await expect(call(mb.owner, "public.ingest_whatsapp_message('109876543210','x','+919810011111','STOP',now())")).rejects.toThrow(/permission denied/);
+      await expect(call(mb.owner, "public.record_message_status('simulator','x','read')")).rejects.toThrow(/permission denied/);
+      await expect(as(mb.owner, "insert into message_log (business_id, channel, template_code, body, to_phone, status) values ($1,'sms','abc','x','+919810011111','sent')", [mb.id])).rejects.toThrow();
+    });
+  });
+});

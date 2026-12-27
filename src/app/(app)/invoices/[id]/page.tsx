@@ -4,6 +4,7 @@ import { ActionForm } from "@/components/action-form";
 import { Qr } from "@/components/qr";
 import { Card, Field, PageTitle, Select } from "@/components/ui";
 import { canBill, canReversePayments, canSeeInvoices } from "@/features/auth/permissions";
+import { sendInvoiceMessage } from "@/features/messaging/actions";
 import { addInvoiceLine, discardInvoice, issueInvoice, recordPayment, removeInvoiceLine, reversePayment, voidInvoice } from "@/features/billing/actions";
 import { GST_RATES, gstSplit, totals, upiLink } from "@/features/billing/money";
 import { formatDate, formatDateTime, formatINR } from "@/lib/format";
@@ -153,11 +154,18 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               </Card>
             </>
           )}
+          {edit && due > 0 && (
+            <Card>
+              <ActionForm action={sendInvoiceMessage} submitLabel="Message the customer about this invoice">
+                <input type="hidden" name="invoiceId" value={invoice.id} />
+              </ActionForm>
+            </Card>
+          )}
           <a
             href={`https://wa.me/${invoice.customerPhone.replace(/\D/g, "")}?text=${encodeURIComponent(`Invoice ${invoice.number} from ${invoice.businessName}. Total ${formatINR(t.total)}, balance due ${formatINR(due)}.`)}`}
             target="_blank" rel="noreferrer"
             className="mt-4 flex min-h-12 items-center justify-center rounded-lg border border-teal-700 font-semibold text-teal-800"
-          >Send summary on WhatsApp</a>
+          >Open WhatsApp chat yourself</a>
           {canReversePayments(context.role) && invoice.paidPaise === 0 && (
             <details className="mt-3">
               <summary className="min-h-11 cursor-pointer py-2 font-semibold text-red-800">Cancel this invoice</summary>

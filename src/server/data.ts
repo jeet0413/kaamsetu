@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Context } from "./context";
 import type { ClaimStatus } from "@/features/followups/validation";
 import * as demo from "./demo-data";
+import { currentConsent } from "@/features/customers/consent";
 import { customerSearch, isUuid } from "@/features/customers/search";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "@/features/jobs/status";
 
@@ -220,7 +221,7 @@ export type Estimate = { id: string; jobId: string; jobReference: string; status
 export type InvoiceLine = { id: string; description: string; quantity: number; unitPricePaise: number; gstRatePercent: number; taxablePaise: number; taxPaise: number };
 export type Payment = { id: string; amountPaise: number; method: string; reference: string | null; createdAt: string; reversedAt: string | null; reversalReason: string | null };
 export type Invoice = {
-  id: string; jobId: string; jobReference: string; status: "draft" | "issued" | "void"; number: string | null; issuedOn: string | null;
+  id: string; jobId: string; jobReference: string; customerId: string; status: "draft" | "issued" | "void"; number: string | null; issuedOn: string | null;
   customerName: string; customerPhone: string; customerAddress: string | null;
   businessName: string; businessGstin: string | null; businessAddress: string | null; voidReason: string | null;
   lines: InvoiceLine[]; payments: Payment[]; paidPaise: number;
@@ -266,7 +267,7 @@ const toPayment = (p: { id: string; amount_paise: number; method: string; refere
 export async function getInvoice(ctx: Context, id: string): Promise<Invoice | null> {
   if (ctx.demo || !isUuid(id)) return null;
   const r = await (await createClient()).from("invoices")
-    .select("id, job_id, status, number, issued_on, customer_name, customer_phone, customer_address, business_name, business_gstin, business_address, void_reason, service_requests(reference), invoice_lines(id, description, quantity, unit_price_paise, gst_rate_percent, taxable_paise, tax_paise, created_at), payments(id, amount_paise, method, reference, created_at, reversed_at, reversal_reason)")
+    .select("id, job_id, status, number, issued_on, customer_name, customer_phone, customer_address, business_name, business_gstin, business_address, void_reason, service_requests(reference, customer_id), invoice_lines(id, description, quantity, unit_price_paise, gst_rate_percent, taxable_paise, tax_paise, created_at), payments(id, amount_paise, method, reference, created_at, reversed_at, reversal_reason)")
     .eq("business_id", ctx.businessId).eq("id", id)
     .order("created_at", { referencedTable: "invoice_lines" }).order("created_at", { referencedTable: "payments" }).maybeSingle();
   none(r);
@@ -274,7 +275,7 @@ export async function getInvoice(ctx: Context, id: string): Promise<Invoice | nu
   const i = r.data as unknown as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const payments: Payment[] = (i.payments as never[]).map(toPayment);
   return {
-    id: i.id, jobId: i.job_id, jobReference: i.service_requests?.reference ?? "", status: i.status, number: i.number, issuedOn: i.issued_on,
+    id: i.id, jobId: i.job_id, jobReference: i.service_requests?.reference ?? "", customerId: i.service_requests?.customer_id ?? "", status: i.status, number: i.number, issuedOn: i.issued_on,
     customerName: i.customer_name, customerPhone: i.customer_phone, customerAddress: i.customer_address,
     businessName: i.business_name, businessGstin: i.business_gstin, businessAddress: i.business_address, voidReason: i.void_reason,
     lines: i.invoice_lines.map((l: Record<string, number | string>) => ({ id: l.id, description: l.description, quantity: l.quantity, unitPricePaise: l.unit_price_paise, gstRatePercent: l.gst_rate_percent, taxablePaise: l.taxable_paise, taxPaise: l.tax_paise })),
@@ -321,7 +322,7 @@ export type Amc = {
 };
 export type Reminder = {
   kind: "invoice_overdue" | "warranty_expiring" | "amc_expiring" | "amc_visit_due";
-  subjectId: string; periodKey: string; dueOn: string; customer: string; subject: string; amountPaise: number | null; linkId: string;
+  subjectId: string; periodKey: string; dueOn: string; customer: string; subject: string; amountPaise: number | null; linkId: string; customerId: string;
 };
 
 const claimSelect = "id, product_id, job_id, claim_reference, status, submitted_on, remarks, created_at, products(brand, model, customers(name)), service_requests(reference)";
@@ -401,9 +402,47 @@ export async function listReminders(ctx: Context): Promise<Reminder[]> {
   if (ctx.demo) return [];
   const r = await (await createClient()).rpc("due_reminders", { p_business_id: ctx.businessId });
   if (r.error) throw new Error("Could not load data");
-  type Row = { kind: string; subject_id: string; period_key: string; due_on: string; customer: string; subject: string; amount_paise: string | number | null; link_id: string };
+  type Row = { kind: string; subject_id: string; period_key: string; due_on: string; customer: string; subject: string; amount_paise: string | number | null; link_id: string; customer_id: string };
   return ((r.data ?? []) as Row[]).map((x) => ({
     kind: x.kind as Reminder["kind"], subjectId: x.subject_id, periodKey: x.period_key, dueOn: x.due_on, customer: x.customer, subject: x.subject,
-    amountPaise: x.amount_paise === null ? null : Number(x.amount_paise), linkId: x.link_id,
+    amountPaise: x.amount_paise === null ? null : Number(x.amount_paise), linkId: x.link_id, customerId: x.customer_id,
   }));
+}
+
+// Messages -----------------------------------------------------------------
+
+export type MessageRow = {
+  id: string; customer: string | null; channel: "whatsapp" | "sms"; template: string; body: string; toPhone: string; status: string;
+  skipReason: string | null; provider: "simulator" | "whatsapp_cloud"; error: string | null; createdAt: string;
+};
+export type InboundRow = {
+  id: string; customerId: string | null; customer: string | null; fromPhone: string; body: string; kind: "opt_in" | "opt_out" | "message";
+  simulated: boolean; receivedAt: string; handledAt: string | null;
+};
+
+export async function listMessages(ctx: Context): Promise<MessageRow[]> {
+  if (ctx.demo) return [];
+  const r = await (await createClient()).from("message_log")
+    .select("id, channel, template_code, body, to_phone, status, skip_reason, provider, error, created_at, customers(name)")
+    .eq("business_id", ctx.businessId).order("created_at", { ascending: false }).limit(PAGE_SIZE);
+  if (r.error) throw new Error("Could not load data");
+  return (r.data as unknown as { id: string; channel: "whatsapp" | "sms"; template_code: string; body: string; to_phone: string; status: string; skip_reason: string | null; provider: "simulator" | "whatsapp_cloud"; error: string | null; created_at: string; customers: { name: string } | null }[])
+    .map((m) => ({ id: m.id, customer: m.customers?.name ?? null, channel: m.channel, template: m.template_code, body: m.body, toPhone: m.to_phone, status: m.status, skipReason: m.skip_reason, provider: m.provider, error: m.error, createdAt: m.created_at }));
+}
+
+export async function listInbound(ctx: Context): Promise<InboundRow[]> {
+  if (ctx.demo) return [];
+  const r = await (await createClient()).from("inbound_messages")
+    .select("id, customer_id, from_phone, body, kind, simulated, received_at, handled_at, customers(name)")
+    .eq("business_id", ctx.businessId).order("received_at", { ascending: false }).limit(PAGE_SIZE);
+  if (r.error) throw new Error("Could not load data");
+  return (r.data as unknown as { id: string; customer_id: string | null; from_phone: string; body: string; kind: InboundRow["kind"]; simulated: boolean; received_at: string; handled_at: string | null; customers: { name: string } | null }[])
+    .map((m) => ({ id: m.id, customerId: m.customer_id, customer: m.customers?.name ?? null, fromPhone: m.from_phone, body: m.body, kind: m.kind, simulated: m.simulated, receivedAt: m.received_at, handledAt: m.handled_at }));
+}
+
+/** Whether the customer's latest consent allows a service message on each channel. */
+export async function customerConsentFlags(ctx: Context, customerId: string): Promise<{ whatsapp: boolean; sms: boolean }> {
+  const events = await listConsent(ctx, customerId);
+  const latest = currentConsent(events);
+  return { whatsapp: latest.get("whatsapp:service")?.granted === true, sms: latest.get("sms:service")?.granted === true };
 }

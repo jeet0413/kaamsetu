@@ -59,3 +59,18 @@ External facts below were checked by web search on 21/12/2026. Several come from
 | 23 | Claims "attach docs/photos" (FR-10). | Deferred until private file storage exists. The claim page says so. |
 | 24 | "Approved" claim and the bill. | Approval is a manufacturer decision recorded by staff. It never changes an estimate or invoice. |
 
+
+## Milestone 6 decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 25 | The webhook has no signed-in user, so it needs a privileged database path. | An optional server-only `SUPABASE_SERVICE_ROLE_KEY` is used in `src/server/admin.ts` for the webhook only. It calls four service-role-only functions that validate input and map the phone number ID to one business. |
+| 26 | Which Meta credentials? | One platform token and app secret from environment variables. Each business is mapped by its `whatsapp_phone_number_id`, saved by the owner in Settings. |
+| 27 | Staff could fake consent through the simulator. | Simulated inbound messages are labelled and never change consent. Only real signed webhook messages do. |
+| 28 | Should inbound messages create jobs or customers? | No. They land in the Inbox and staff choose: create a job, add a customer, or mark done. |
+| 29 | Automatic daily reminders (FR-20). | Reminders are sent only when staff press a button. A daily automatic send is deferred and needs an owner opt-in setting. |
+| 30 | SMS fallback (FR-23). | Recorded in the log as skipped, "SMS not set up", because MSG91 needs DLT registration. No fake adapter. Fallback happens only after a WhatsApp failure and with SMS consent (decision 5). |
+| 31 | Customer invoice page. | None yet. The invoice message asks for payment by UPI ID. |
+| 32 | Who can see messages? | Owners, managers and viewers can read. Owners and managers send. Technicians see nothing. |
+| 33 | Delivery updates arrive out of order or twice. | Status moves forward only (queued, sent, delivered, read; failed only before delivered) and repeats are ignored. |
+| 34 | The 24 hour rule. | Free-form replies only while the customer's last message is under 24 hours old; otherwise approved templates only. Tested at the boundary. |

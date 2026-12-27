@@ -283,6 +283,29 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     }
   });
 
+  await test.step("messages respect consent and the inbox never changes it", async () => {
+    await owner.goto("/messages");
+    await expect(owner.getByRole("heading", { level: 1 })).toHaveText("Messages");
+    await expect(owner.getByText(/Not sent \(customer opted out\)/).first()).toBeVisible();
+    await expect(owner.getByText("Simulated: never reached a real phone")).toHaveCount(0);
+
+    await owner.goto("/inbox");
+    await owner.getByText("Test the inbox with a made-up message").click();
+    await owner.getByLabel("Customer's mobile number").fill("98765 43210");
+    await owner.getByLabel("Message").fill("SUBSCRIBE");
+    await owner.getByRole("button", { name: "Add test message" }).click();
+    await expect(owner.getByText("simulated test").first()).toBeVisible();
+    await owner.getByRole("button", { name: "Mark as done" }).first().click();
+    await owner.goto("/customers");
+    await owner.getByRole("link", { name: /^Agarwal ·/ }).first().click();
+    await expect(owner.getByText(/WhatsApp · Service updates: Withdrawn/)).toBeVisible();
+
+    for (const path of ["/messages", "/inbox"]) {
+      await technician.goto(path);
+      await expect(technician.getByRole("heading", { level: 1 })).not.toHaveText(/Messages|Inbox/);
+    }
+  });
+
   await test.step("removing access takes effect", async () => {
     await owner.goto("/settings");
     await owner.getByText("Change Viewer person").click();

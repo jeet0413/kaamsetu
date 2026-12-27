@@ -37,7 +37,7 @@ describe("AMC forms", () => {
 });
 
 describe("reminder wording", () => {
-  const r = { subjectId: id, periodKey: "k", dueOn: "2027-03-14", customer: "Agarwal", subject: "Voltas 183V", amountPaise: null, linkId: "abc" } as const;
+  const r = { subjectId: id, periodKey: "k", dueOn: "2027-03-14", customer: "Agarwal", subject: "Voltas 183V", amountPaise: null, linkId: "abc", customerId: id } as const;
   it("sends each kind to the right page", () => {
     expect(describeReminder({ ...r, kind: "invoice_overdue", subject: "INV/2627/00001", amountPaise: 60000 })).toMatchObject({ href: "/invoices/abc" });
     expect(describeReminder({ ...r, kind: "warranty_expiring" }).href).toBe("/products/abc");

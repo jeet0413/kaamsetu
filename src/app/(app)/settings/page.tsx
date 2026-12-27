@@ -2,6 +2,9 @@ import { ActionForm } from "@/components/action-form";
 import { Card, Field, List, PageTitle, Select } from "@/components/ui";
 import { canManageTeam } from "@/features/auth/permissions";
 import { signOut } from "@/features/auth/actions";
+import { saveMessagingSettings } from "@/features/messaging/actions";
+import { whatsappNumberId } from "@/features/messaging/dispatch";
+import { cloudConfig } from "@/features/messaging/whatsapp";
 import { updateBusinessProfile } from "@/features/billing/actions";
 import { addBranch } from "@/features/business/actions";
 import { inviteStaff, revokeInvitation, updateMember } from "@/features/team/actions";
@@ -27,6 +30,21 @@ export default async function SettingsPage() {
               <Field label="GSTIN (leave empty if not registered)" name="gstin" defaultValue={profile.gstin ?? ""} maxLength={15} autoCapitalize="characters" />
               <Field label="Business phone" name="phone" inputMode="tel" defaultValue={profile.phone ?? ""} />
               <Field label="UPI ID for payment requests" name="upiId" defaultValue={profile.upiId ?? ""} autoCapitalize="none" />
+            </ActionForm>
+          </Card>
+        </>
+      )}
+      {manage && !context.demo && (
+        <>
+          <h2 className="mt-6 mb-2 text-lg font-semibold">WhatsApp</h2>
+          <Card>
+            <p className="mb-3 text-sm">
+              {cloudConfig() && (await whatsappNumberId(context))
+                ? "Connected. Messages go through WhatsApp's Cloud API."
+                : "Not connected. Messages are simulated and never reach a real phone. See docs/integration-requirements.md."}
+            </p>
+            <ActionForm action={saveMessagingSettings} submitLabel="Save WhatsApp number">
+              <Field label="WhatsApp phone number ID (from Meta)" name="phoneNumberId" inputMode="numeric" defaultValue={(await whatsappNumberId(context)) ?? ""} />
             </ActionForm>
           </Card>
         </>

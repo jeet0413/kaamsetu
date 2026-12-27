@@ -43,7 +43,7 @@ async function join(owner: Page, browser: Browser, role: string) {
 }
 
 test("customers, consent, invitations and each role", async ({ page: owner, browser }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(360_000);
   await owner.goto("/signup");
   await fillCredentials(owner, `team-owner-${stamp}@example.com`, "Create account");
   await owner.getByLabel("Business name").fill(`Team ${stamp}`);
@@ -280,6 +280,29 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     for (const path of ["/claims", "/amc", "/reminders"]) {
       await technician.goto(path);
       await expect(technician.getByRole("heading", { level: 1 })).not.toHaveText(/Manufacturer claims|AMC contracts|Alerts/);
+    }
+  });
+
+  await test.step("messages respect consent and the inbox never changes it", async () => {
+    await owner.goto("/messages");
+    await expect(owner.getByRole("heading", { level: 1 })).toHaveText("Messages");
+    await expect(owner.getByText(/Not sent \(customer opted out\)/).first()).toBeVisible();
+    await expect(owner.getByText("Simulated: never reached a real phone")).toHaveCount(0);
+
+    await owner.goto("/inbox");
+    await owner.getByText("Test the inbox with a made-up message").click();
+    await owner.getByLabel("Customer's mobile number").fill("98765 43210");
+    await owner.getByLabel("Message").fill("SUBSCRIBE");
+    await owner.getByRole("button", { name: "Add test message" }).click();
+    await expect(owner.getByText("simulated test").first()).toBeVisible();
+    await owner.getByRole("button", { name: "Mark as done" }).first().click();
+    await owner.goto("/customers?q=agarwal");
+    await owner.getByRole("main").getByRole("link", { name: /Agarwal(?! Junior)/ }).first().click({ timeout: 15_000 });
+    await expect(owner.getByText(/WhatsApp · Service updates: Withdrawn/)).toBeVisible();
+
+    for (const path of ["/messages", "/inbox"]) {
+      await technician.goto(path);
+      await expect(technician.getByRole("heading", { level: 1 })).not.toHaveText(/Messages|Inbox/);
     }
   });
 

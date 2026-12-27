@@ -39,8 +39,17 @@ Repair jobs: intake from a customer and appliance, warranty check on the job, sc
 
 Not built: sending reminders to customers (milestone 6, needs WhatsApp or SMS), attaching documents to claims (needs private file storage), reminders for low stock (stock arrives in phase 2), and e-mail or push alerts to the owner.
 
-## Next: milestone 6
+## Done in milestone 6
 
-WhatsApp and messaging. See the milestone table above.
+1. Eight approved-style templates (text in `docs/whatsapp-templates.md`), a message log with delivery states, and staff buttons on jobs, invoices and alerts. Scheduling a job sends an appointment message when the customer has consented.
+2. Consent is checked in the database before every send. Withdrawn or missing consent is logged as skipped, never sent.
+3. Signed WhatsApp webhook: handshake, signature check on the raw body, delivery updates, inbound messages, STOP and SUBSCRIBE handling, and an auto-reply only inside the 24 hour window.
+4. Inbox for inbound messages and a labelled simulator, used until Meta credentials exist.
+
+Not built: real sending (needs Meta credentials; adapter untested against Meta), SMS (needs DLT registration), automatic daily reminders, a customer invoice page.
+
+## Next: milestone 7
+
+See the milestone table above.
 
 Still open from earlier milestones: private invoice and warranty card upload, component warranties, job photos and signatures, offline technician updates.

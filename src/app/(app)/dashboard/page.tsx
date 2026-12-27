@@ -30,9 +30,11 @@ export default async function DashboardPage() {
         ))}
       </div>
       {money && (
-        <p className="mt-3 flex gap-4 text-sm font-semibold text-teal-800">
+        <p className="mt-3 flex flex-wrap gap-x-4 text-sm font-semibold text-teal-800">
           <Link href="/amc" className="min-h-11 py-2 underline">AMC contracts</Link>
           <Link href="/claims" className="min-h-11 py-2 underline">Manufacturer claims</Link>
+          <Link href="/inbox" className="min-h-11 py-2 underline">Inbox</Link>
+          <Link href="/messages" className="min-h-11 py-2 underline">Messages</Link>
         </p>
       )}
       <h2 className="mt-6 mb-2 text-lg font-semibold">Recent jobs</h2>

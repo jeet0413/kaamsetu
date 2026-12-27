@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Card, Empty, PageTitle } from "@/components/ui";
 import { canBill, canSeeInvoices } from "@/features/auth/permissions";
+import { ActionForm } from "@/components/action-form";
+import { sendReminderMessage } from "@/features/messaging/actions";
 import { dismissReminder } from "@/features/followups/actions";
 import { describeReminder } from "@/features/followups/reminder-text";
 import { getContext } from "@/server/context";
@@ -14,7 +16,7 @@ export default async function RemindersPage() {
   const dismiss = canBill(context.role);
   return (
     <>
-      <PageTitle note="These show here only. KaamSetu does not send messages to customers yet.">Alerts</PageTitle>
+      <PageTitle note="Nothing is sent on its own. Use Message the customer to send one.">Alerts</PageTitle>
       {context.demo && <Empty>Demo mode shows no alerts. Connect Supabase to see real ones.</Empty>}
       {!context.demo && reminders.length === 0 && <Empty>Nothing needs attention today.</Empty>}
       <ul className="space-y-3">
@@ -25,6 +27,15 @@ export default async function RemindersPage() {
               <Card>
                 <p className="font-semibold">{d.title}</p>
                 <p className="mt-1 text-sm">{d.detail}</p>
+                {dismiss && (
+                  <div className="mt-3">
+                    <ActionForm action={sendReminderMessage} submitLabel="Message the customer">
+                      <input type="hidden" name="kind" value={r.kind} />
+                      <input type="hidden" name="subjectId" value={r.subjectId} />
+                      <input type="hidden" name="periodKey" value={r.periodKey} />
+                    </ActionForm>
+                  </div>
+                )}
                 <div className="mt-3 flex gap-2">
                   <Link href={d.href} className="flex min-h-11 flex-1 items-center justify-center rounded-lg border border-teal-700 font-semibold text-teal-800">{d.action}</Link>
                   {dismiss && (

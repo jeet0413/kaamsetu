@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canManageJobs } from "@/features/auth/permissions";
+import { announceAppointment } from "@/features/messaging/actions";
 import type { FormState } from "@/features/form-state";
 import { createClient } from "@/lib/supabase/server";
 import { getContext } from "@/server/context";
@@ -46,7 +47,8 @@ export async function scheduleJob(_: FormState, form: FormData): Promise<FormSta
   if (error) return { error: explain(error.message) };
   revalidatePath(`/jobs/${parsed.data.jobId}`);
   revalidatePath("/jobs");
-  return { message: "Scheduled." };
+  const note = await announceAppointment(parsed.data.jobId);
+  return { message: note ? `Scheduled. ${note}` : "Scheduled." };
 }
 
 export async function changeJobStatus(_: FormState, form: FormData): Promise<FormState> {

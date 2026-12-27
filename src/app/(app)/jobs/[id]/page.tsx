@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, List, PageTitle, Select } from "@/components/ui";
 import { canBill, canManageJobs, canSeeInvoices } from "@/features/auth/permissions";
+import { sendJobMessage } from "@/features/messaging/actions";
 import { createEstimate, createInvoice } from "@/features/billing/actions";
 import { changeJobStatus, scheduleJob } from "@/features/jobs/actions";
 import { CLAIM_LABEL } from "@/features/followups/validation";
@@ -11,7 +12,7 @@ import { warrantySummary } from "@/features/warranty/summary";
 import { formatDateTime, todayInIndia } from "@/lib/format";
 import { messages } from "@/lib/i18n/en-IN";
 import { getContext } from "@/server/context";
-import { getJob, getProduct, invoiceForJob, latestEstimateForJob, listClaims, listJobEvents, listTeam } from "@/server/data";
+import { customerConsentFlags, getJob, getProduct, invoiceForJob, latestEstimateForJob, listClaims, listJobEvents, listTeam } from "@/server/data";
 
 export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,13 +20,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const job = await getJob(context, id);
   if (!job) notFound();
   const money = canSeeInvoices(context.role);
-  const [events, product, team, estimate, invoice, claims] = await Promise.all([
+  const [events, product, team, estimate, invoice, claims, consent] = await Promise.all([
     listJobEvents(context, id),
     job.productId ? getProduct(context, job.productId) : null,
     canManageJobs(context.role) ? listTeam(context) : [],
     money ? latestEstimateForJob(context, id) : null,
     money ? invoiceForJob(context, id) : null,
     money ? listClaims(context, { jobId: id }) : [],
+    canBill(context.role) ? customerConsentFlags(context, job.customerId) : null,
   ]);
   const billable = !["requested", "cancelled"].includes(job.status);
   const open = ["scheduled", "en_route", "arrived", "in_progress"].includes(job.status);
@@ -108,6 +110,28 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             </ActionForm>
           </Card>
         </details>
+      )}
+      {consent && job.status !== "requested" && job.status !== "cancelled" && (
+        <>
+          <h2 className="mt-6 mb-2 text-lg font-semibold">Message the customer</h2>
+          <Card>
+            {!consent.whatsapp && !consent.sms && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This customer has not agreed to messages yet, so nothing will be sent. Record their consent on the customer page.</p>}
+            <div className="space-y-3">
+              {job.scheduledAt && (
+                <ActionForm action={sendJobMessage} submitLabel="Send appointment details">
+                  <input type="hidden" name="jobId" value={job.id} />
+                  <input type="hidden" name="template" value="appointment_scheduled" />
+                </ActionForm>
+              )}
+              {job.status === "completed" && (
+                <ActionForm action={sendJobMessage} submitLabel="Tell the customer the job is done">
+                  <input type="hidden" name="jobId" value={job.id} />
+                  <input type="hidden" name="template" value="job_completed" />
+                </ActionForm>
+              )}
+            </div>
+          </Card>
+        </>
       )}
       {money && billable && (
         <>

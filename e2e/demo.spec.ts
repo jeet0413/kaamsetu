@@ -13,8 +13,8 @@ test("demo mode is labelled and every section fits a phone screen", async ({ pag
   }
 });
 
-test("claims, AMC and alerts pages load in demo mode without data", async ({ page }) => {
-  for (const [path, heading] of [["/reminders", "Alerts"], ["/claims", "Manufacturer claims"], ["/amc", "AMC contracts"]]) {
+test("claims, AMC, alerts, messages and inbox pages load in demo mode without data", async ({ page }) => {
+  for (const [path, heading] of [["/reminders", "Alerts"], ["/claims", "Manufacturer claims"], ["/amc", "AMC contracts"], ["/messages", "Messages"], ["/inbox", "Inbox"]]) {
     await page.goto(path!);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading!);
     await expect(page.getByText("DEMO DATA")).toBeVisible();

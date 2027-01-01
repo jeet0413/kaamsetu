@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { Card, Field, List, PageTitle, Select } from "@/components/ui";
 import { canManageTeam } from "@/features/auth/permissions";
@@ -110,6 +111,23 @@ export default async function SettingsPage() {
               </List>
             </div>
           )}
+        </>
+      )}
+      {!context.demo && (
+        <>
+          <h2 className="mt-6 mb-2 text-lg font-semibold">Security</h2>
+          <Link href="/security" className="flex min-h-12 items-center justify-center rounded-lg border border-teal-700 font-semibold text-teal-800">Two-step sign-in</Link>
+        </>
+      )}
+      {context.role !== "technician" && context.role !== "viewer" && !context.demo && (
+        <>
+          <h2 className="mt-6 mb-2 text-lg font-semibold">Download your data</h2>
+          <p className="mb-2 text-sm text-slate-600">Spreadsheet files (CSV) that open in Excel or Google Sheets. Customer data downloads and erasure are on each customer&apos;s page.</p>
+          <div className="grid gap-2">
+            {[["customers", "Customers"], ["invoices", "Invoices"], ["payments", "Payments"]].map(([kind, label]) => (
+              <a key={kind} href={`/api/export/${kind}`} className="flex min-h-12 items-center justify-center rounded-lg border border-slate-300 bg-white font-semibold">{label} (CSV)</a>
+            ))}
+          </div>
         </>
       )}
       {!context.demo && (

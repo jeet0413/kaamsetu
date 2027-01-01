@@ -74,3 +74,16 @@ External facts below were checked by web search on 21/12/2026. Several come from
 | 32 | Who can see messages? | Owners, managers and viewers can read. Owners and managers send. Technicians see nothing. |
 | 33 | Delivery updates arrive out of order or twice. | Status moves forward only (queued, sent, delivered, read; failed only before delivered) and repeats are ignored. |
 | 34 | The 24 hour rule. | Free-form replies only while the customer's last message is under 24 hours old; otherwise approved templates only. Tested at the boundary. |
+
+## Milestone 7 decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 35 | Erasure versus tax records (decision 12). | Erasure blanks personal fields and messages and withdraws consent. Invoices and payments stay, with the name and number printed on them. Job free text is not scanned; the screen says so. |
+| 36 | Erasing someone with open jobs. | Refused until the jobs are done or cancelled. |
+| 37 | Export and erasure logging. | `audit_logs` allows EXPORT and ERASE actions, with no personal values. |
+| 38 | MFA. | Authenticator-app codes through Supabase. Enforced in the app, not the database; optional, nudged for owners. No recovery codes yet. |
+| 39 | Rate limits. | In-memory per instance on downloads and the webhook. Auth limits come from Supabase. |
+| 40 | CSV safety. | Cells starting with `=`, `+`, `-`, `@` are prefixed with an apostrophe unless they are plain numbers, so spreadsheets do not run them. |
+| 41 | Money tiles. | Computed in the database over all invoices, owners and managers only. |
+| 42 | Bug caught in testing. | `role_in()` returns NULL for non-members and `NULL NOT IN (...)` is not true, so a first draft of export let another business's owner through. Fixed with `coalesce(..., false)`; a test covers it. Check new functions for this pattern. |

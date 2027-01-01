@@ -48,8 +48,18 @@ Not built: sending reminders to customers (milestone 6, needs WhatsApp or SMS), 
 
 Not built: real sending (needs Meta credentials; adapter untested against Meta), SMS (needs DLT registration), automatic daily reminders, a customer invoice page.
 
-## Next: milestone 7
+## Done in milestone 7
 
-See the milestone table above.
+1. Dashboard: visits today, money to collect, received this month.
+2. CSV downloads of customers, invoices, payments; one customer's full data as JSON; owner-only erasure that keeps tax records.
+3. Two-step sign-in (authenticator app) and a Security page.
+4. Download and webhook rate limits; `/api/health` for uptime monitors.
+5. Backup and restore drill (`scripts/restore-drill.sh`, in CI), operations runbook and user guide.
+
+Not done: independent security review, accessibility audit on real devices, error tracking, recovery codes, a restore test of Supabase's own backups, legal review.
+
+## Next: milestone 8
+
+Phase 2, or pilot feedback first. See the milestone table above.
 
 Still open from earlier milestones: private invoice and warranty card upload, component warranties, job photos and signatures, offline technician updates.

@@ -1,4 +1,5 @@
 /** Reads are scoped by row level security; the business filter covers users in several businesses. */
+import { todayInIndia } from "@/lib/format";
 import type { JobStatus, Role } from "@/lib/i18n/en-IN";
 import { createClient } from "@/lib/supabase/server";
 import type { Context } from "./context";
@@ -445,4 +446,16 @@ export async function customerConsentFlags(ctx: Context, customerId: string): Pr
   const events = await listConsent(ctx, customerId);
   const latest = currentConsent(events);
   return { whatsapp: latest.get("whatsapp:service")?.granted === true, sms: latest.get("sms:service")?.granted === true };
+}
+
+export type BusinessSummary = { toCollectPaise: number; unpaidInvoices: number; receivedThisMonthPaise: number; visitsToday: number };
+
+/** Money and today's visits, worked out in the database over every invoice. Owners and managers only. */
+export async function businessSummary(ctx: Context): Promise<BusinessSummary> {
+  if (ctx.demo) return { toCollectPaise: 0, unpaidInvoices: 0, receivedThisMonthPaise: 0, visitsToday: 0 };
+  const db = await createClient();
+  const { data, error } = await db.rpc("business_summary", { p_business_id: ctx.businessId, p_today: todayInIndia() });
+  if (error) throw new Error("Could not load data");
+  const s = data as { to_collect_paise: number; unpaid_invoices: number; received_this_month_paise: number; visits_today: number };
+  return { toCollectPaise: Number(s.to_collect_paise), unpaidInvoices: Number(s.unpaid_invoices), receivedThisMonthPaise: Number(s.received_this_month_paise), visitsToday: Number(s.visits_today) };
 }

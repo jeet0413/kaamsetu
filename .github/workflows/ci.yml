@@ -41,6 +41,8 @@ jobs:
         with: { node-version-file: .nvmrc, cache: npm }
       - run: npm ci
       - run: npm run test:db
+      - name: Backup and restore drill
+        run: ./scripts/restore-drill.sh
 
   supabase-e2e:
     name: Sign-up to dashboard on a real Supabase stack

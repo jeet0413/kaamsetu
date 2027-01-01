@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { canEditCustomers } from "@/features/auth/permissions";
+import { canEditCustomers, canManageTeam } from "@/features/auth/permissions";
+import { fail, gate } from "@/features/gate";
 import type { FormState } from "@/features/form-state";
 import { createClient } from "@/lib/supabase/server";
 import { getContext } from "@/server/context";
@@ -60,4 +61,17 @@ export async function recordConsent(_: FormState, form: FormData): Promise<FormS
   if (error) return { error: "Could not record consent." };
   revalidatePath(`/customers/${id}`);
   return { message: "Consent recorded." };
+}
+
+/** Erases one customer's personal details. Owner only; the owner types the name. Invoices are kept by the database. */
+export async function eraseCustomer(_: FormState, form: FormData): Promise<FormState> {
+  const g = await gate(canManageTeam);
+  if (!g.context) return { error: g.error };
+  const id = String(form.get("customerId") ?? "");
+  if (!isUuid(id)) return { error: "Customer not found." };
+  const db = await createClient();
+  const { error } = await db.rpc("erase_customer", { p_customer_id: id, p_confirm_name: String(form.get("confirmName") ?? "") });
+  if (error) return fail(error);
+  revalidatePath("/customers");
+  redirect("/customers");
 }

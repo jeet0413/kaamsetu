@@ -817,3 +817,83 @@ describe("messaging", () => {
     });
   });
 });
+
+describe("data rights", () => {
+  let biz: Awaited<ReturnType<typeof newBusiness>>;
+  let mgr: string;
+  let tech: string;
+  const call = (user: string, sql: string, params: unknown[] = []) => as(user, `select * from ${sql}`, params);
+
+  beforeAll(async () => {
+    biz = await newBusiness("Data Rights Repairs");
+    mgr = await addMember(biz, "manager");
+    tech = await addMember(biz, "technician");
+  });
+
+  const person = async (name: string, phone: string) => {
+    const id = (await as<{ id: string }>(biz.owner, "insert into customers (business_id, name, phone, email, address, pincode) values ($1,$2,$3,'p@example.com','12 Lane',$4) returning id", [biz.id, name, phone, "560001"])).rows[0]!.id;
+    await as(biz.owner, "insert into consent_events (business_id, customer_id, channel, purpose, granted, source) values ($1,$2,'whatsapp','service',true,'told me at the counter')", [biz.id, id]);
+    await db.query("insert into message_log (business_id, customer_id, channel, template_code, body, to_phone, status, skip_reason) values ($1,$2,'whatsapp','job_completed','Hello Rina, done',$3,'skipped','no_consent')", [biz.id, id, phone]);
+    await db.query("insert into inbound_messages (business_id, customer_id, from_phone, body, provider, provider_message_id, kind, received_at) values ($1,$2,$3,'please call me','whatsapp_cloud',$4,'message',now())", [biz.id, id, phone, `m-${id}`]);
+    return id;
+  };
+
+  it("exports a customer's data for owners and managers only, and logs it", async () => {
+    const id = await person("Rina Export", "+919820000001");
+    const data = (await call(mgr, "public.export_customer($1)", [id])).rows[0]!.export_customer;
+    expect(data.customer).toMatchObject({ name: "Rina Export", email: "p@example.com" });
+    expect(data.consent_history).toHaveLength(1);
+    expect(data.messages_sent[0].text).toBe("Hello Rina, done");
+    expect(data.messages_received[0].text).toBe("please call me");
+    await expect(call(tech, "public.export_customer($1)", [id])).rejects.toThrow(/cannot do that/);
+    const other = await newBusiness("Someone Else");
+    await expect(call(other.owner, "public.export_customer($1)", [id])).rejects.toThrow(/cannot do that/);
+    expect((await db.query("select 1 from audit_logs where business_id = $1 and action = 'EXPORT' and entity_id = $2", [biz.id, id])).rowCount).toBe(1);
+  });
+
+  it("summarises money owed over all invoices, for owners and managers only", async () => {
+    await db.query("update businesses set gstin = '27AAPFU0939F1ZV', address = '1 Main Road, Pune' where id = $1", [biz.id]);
+    const cust = await person("Rina Summary", "+919820000004");
+    const summary = async (user: string = biz.owner) => (await call(user, "public.business_summary($1, (now() at time zone 'Asia/Kolkata')::date)", [biz.id])).rows[0]!.business_summary;
+    const before = await summary();
+    const job = await completedJob(biz as typeof a, cust);
+    const invoice = (await as<{ r: string }>(biz.owner, "select public.create_invoice_from_job($1) as r", [job])).rows[0]!.r;
+    await as(biz.owner, "insert into invoice_lines (business_id, invoice_id, description, quantity, unit_price_paise, gst_rate_percent) values ($1,$2,'Service',1,100000,18)", [biz.id, invoice]);
+    await as(biz.owner, "select public.issue_invoice($1)", [invoice]);
+    await as(biz.owner, "select public.record_payment($1,50000,'upi','UTR1')", [invoice]);
+    const after = await summary(mgr);
+    expect(after.to_collect_paise - before.to_collect_paise).toBe(118000 - 50000);
+    expect(after.unpaid_invoices - before.unpaid_invoices).toBe(1);
+    expect(after.received_this_month_paise - before.received_this_month_paise).toBe(50000);
+    await expect(summary(tech)).rejects.toThrow(/cannot do that/);
+    const other = await newBusiness("Nosy Neighbour");
+    await expect(call(other.owner, "public.business_summary($1, current_date)", [biz.id])).rejects.toThrow(/cannot do that/);
+  });
+
+  it("erases personal details but keeps invoices and the message trail", async () => {
+    const id = await person("Rina Erase", "+919820000002");
+    const bystander = await person("Rina Bystander", "+919820000003");
+    const open = await addJob(biz.owner, biz.id, id);
+    await expect(call(biz.owner, "public.erase_customer($1,'Rina Erase')", [id])).rejects.toThrow(/open jobs/);
+    await as(biz.owner, "select public.cancel_job($1,'test')", [open.id]).catch(() => as(biz.owner, "update service_requests set status = 'cancelled' where id = $1", [open.id]));
+    const job = await completedJob(biz as typeof a, id);
+    await call(biz.owner, "public.create_invoice_from_job($1)", [job]);
+
+    await expect(call(mgr, "public.erase_customer($1,'Rina Erase')", [id])).rejects.toThrow(/Only the owner/);
+    await expect(call(biz.owner, "public.erase_customer($1,'wrong name')", [id])).rejects.toThrow(/exactly/);
+    await call(biz.owner, "public.erase_customer($1,' rina erase ')", [id]);
+
+    const c = (await db.query("select * from customers where id = $1", [id])).rows[0];
+    expect(c).toMatchObject({ name: "Erased customer", phone: "erased", email: null, address: null, pincode: null });
+    expect(c.erased_at).not.toBeNull();
+    const consent = await db.query("select distinct on (channel, purpose) channel, granted from consent_events where customer_id = $1 order by channel, purpose, id desc", [id]);
+    expect(consent.rows.every((r) => r.granted === false)).toBe(true);
+    expect((await db.query("select 1 from consent_events where customer_id = $1 and source <> 'erased'", [id])).rowCount).toBe(0);
+    expect((await db.query("select body, to_phone from message_log where customer_id = $1", [id])).rows).toEqual([{ body: "[erased]", to_phone: "erased" }]);
+    expect((await db.query("select body, from_phone from inbound_messages where customer_id = $1", [id])).rows).toEqual([{ body: "[erased]", from_phone: "[erased]" }]);
+    expect((await db.query("select 1 from invoices where job_id = $1", [job])).rowCount).toBe(1);
+    expect((await db.query("select 1 from audit_logs where action = 'ERASE' and entity_id = $1", [id])).rowCount).toBe(1);
+    expect((await db.query("select name from customers where id = $1", [bystander])).rows[0].name).toBe("Rina Bystander");
+    await expect(call(biz.owner, "public.erase_customer($1,'Erased customer')", [id])).rejects.toThrow(/already been erased/);
+  });
+});

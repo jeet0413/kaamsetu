@@ -335,7 +335,7 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     await owner.getByText("Erase this customer").click();
     await owner.getByLabel("Type the customer's name to confirm").fill("wrong");
     await owner.getByRole("button", { name: "Erase permanently" }).click();
-    await expect(owner.getByRole("alert")).toContainText("exactly");
+    await expect(owner.getByRole("alert").filter({ hasText: "exactly" })).toBeVisible();
     await owner.getByLabel("Type the customer's name to confirm").fill("Agarwal Junior");
     await owner.getByRole("button", { name: "Erase permanently" }).click();
     await expect(owner).toHaveURL(/\/customers$/);

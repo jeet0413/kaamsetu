@@ -36,7 +36,7 @@ test("two-step sign-in: turn on, sign out, sign in with a code, turn off", async
   const first = totp(secret);
   await page.getByLabel("6-digit code").fill("000000");
   await page.getByRole("button", { name: "Turn on" }).click();
-  await expect(page.getByRole("alert")).toContainText("did not work");
+  await expect(page.getByRole("alert").filter({ hasText: "did not work" })).toBeVisible();
   await page.getByLabel("6-digit code").fill(first.code);
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByText("Two-step sign-in is on.")).toBeVisible();

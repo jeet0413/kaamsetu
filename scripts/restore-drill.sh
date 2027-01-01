@@ -3,7 +3,8 @@
 # restore into an empty database, and check that rows, security rules and tenant isolation survived.
 # Run this before every pilot and after changing the database layout. It never touches a real database.
 set -euo pipefail
-BIN=${PG_BIN:-/usr/lib/postgresql/16/bin}
+BIN=${PG_BIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)}
+[ -x "$BIN/initdb" ] || { echo "PostgreSQL server tools not found (set PG_BIN to the folder holding initdb)"; exit 2; }
 DIR=$(mktemp -d)
 PORT=${PG_PORT:-55433}
 run() { if [ "$(id -u)" = 0 ]; then su postgres -c "$*"; else bash -c "$*"; fi; }

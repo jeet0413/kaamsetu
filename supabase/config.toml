@@ -16,5 +16,9 @@ site_url = "http://127.0.0.1:3000"
 enable_signup = true
 enable_confirmations = false
 
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
 [db.seed]
 enabled = false

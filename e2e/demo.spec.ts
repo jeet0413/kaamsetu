@@ -39,3 +39,13 @@ test("demo customers can be searched and opened", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Kulkarni");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("health check answers without data", async ({ request }) => {
+  const res = await request.get("/api/health");
+  expect(res.status()).toBe(200);
+  expect(await res.json()).toEqual({ status: "ok", database: "demo" });
+});
+
+test("downloads are refused in demo mode", async ({ request }) => {
+  expect((await request.get("/api/export/customers")).status()).toBe(403);
+});

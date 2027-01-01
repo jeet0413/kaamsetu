@@ -3,6 +3,7 @@ import { REPLIES, type ReplyCode } from "@/features/messaging/templates";
 import { verifyHandshake, verifySignature } from "@/features/messaging/signature";
 import { canSendFreeForm } from "@/features/messaging/window";
 import { cloudConfig, parseWebhook, sendText, type InboundEvent } from "@/features/messaging/whatsapp";
+import { rateLimit } from "@/lib/rate-limit";
 import { adminClient } from "@/server/admin";
 
 export const runtime = "nodejs";
@@ -26,6 +27,10 @@ export async function POST(request: Request) {
   const secret = process.env.WHATSAPP_APP_SECRET;
   const admin = adminClient();
   if (!secret || !admin) return text("Not configured", 503);
+
+  // A brake against floods, applied before any work. Meta retries a 429 later. Counters are per server instance.
+  const limit = rateLimit("whatsapp-webhook", 1200, 60_000);
+  if (!limit.ok) return new Response("Slow down", { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } });
 
   // The signature covers the exact bytes received, so check it before parsing anything.
   const raw = await request.text();

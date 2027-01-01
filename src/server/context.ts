@@ -16,6 +16,9 @@ export const getContext = cache(async (): Promise<Context> => {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) redirect("/login");
+  // Someone who turned on two-step sign-in must pass the second step before using the app.
+  const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assurance.data?.nextLevel === "aal2" && assurance.data.currentLevel !== "aal2") redirect("/mfa");
   const { data, error } = await supabase
     .from("memberships")
     .select("business_id, role, display_name, businesses(name)")

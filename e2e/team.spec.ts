@@ -306,6 +306,43 @@ test("customers, consent, invitations and each role", async ({ page: owner, brow
     }
   });
 
+  await test.step("downloads, erasure and the money tiles", async () => {
+    await owner.goto("/dashboard");
+    await expect(owner.getByText("To collect")).toBeVisible();
+    await expect(owner.getByText("Received this month")).toBeVisible();
+    await expect(technician.getByText("To collect")).toHaveCount(0);
+    await technician.goto("/dashboard");
+    await expect(technician.getByText("To collect")).toHaveCount(0);
+
+    const csv = await owner.request.get("/api/export/customers");
+    expect(csv.status()).toBe(200);
+    expect(csv.headers()["content-type"]).toContain("text/csv");
+    expect(await csv.text()).toContain("Agarwal");
+    expect((await owner.request.get("/api/export/invoices")).status()).toBe(200);
+    expect((await owner.request.get("/api/export/nothing")).status()).toBe(404);
+    expect((await technician.request.get("/api/export/customers")).status()).toBe(403);
+    expect((await viewer.request.get("/api/export/customers")).status()).toBe(403);
+
+    await owner.goto("/customers?q=junior");
+    await owner.getByRole("main").getByRole("link", { name: /Agarwal Junior/ }).click();
+    const download = await owner.getByRole("link", { name: /Download everything we hold/ }).getAttribute("href");
+    const data = await owner.request.get(download!);
+    expect(data.status()).toBe(200);
+    expect((await data.json()).customer.name).toBe("Agarwal Junior");
+    await manager.goto(new URL(owner.url()).pathname);
+    await expect(manager.getByRole("heading", { name: "Agarwal Junior" })).toBeVisible();
+    await expect(manager.getByText("Erase this customer")).toHaveCount(0);
+    await owner.getByText("Erase this customer").click();
+    await owner.getByLabel("Type the customer's name to confirm").fill("wrong");
+    await owner.getByRole("button", { name: "Erase permanently" }).click();
+    await expect(owner.getByRole("alert").filter({ hasText: "exactly" })).toBeVisible();
+    await owner.getByLabel("Type the customer's name to confirm").fill("Agarwal Junior");
+    await owner.getByRole("button", { name: "Erase permanently" }).click();
+    await expect(owner).toHaveURL(/\/customers$/);
+    await owner.goto("/customers?q=junior");
+    await expect(owner.getByText("Agarwal Junior")).toHaveCount(0);
+  });
+
   await test.step("removing access takes effect", async () => {
     await owner.goto("/settings");
     await owner.getByText("Change Viewer person").click();
